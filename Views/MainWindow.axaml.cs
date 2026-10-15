@@ -41,9 +41,11 @@ public partial class MainWindow : Window
     private DispatcherTimer? _pickerTimer;
     private const double PickerSeconds = 15;   // closes by itself if nothing is picked
 
-    // ── Audio playback (Bluetooth → Echo Studio) ──
-    private const string EchoMac   = "B8:5F:98:E4:FD:B1";
+    // ── Audio playback (mpv / Soloist → PipeWire → Bluetooth speaker or wired output) ──
     private readonly SongLibrary _library;
+    private readonly SpeakerHooks _speaker;
+    private bool _starting;          // waiting for the song-start hook; taps are ignored meanwhile
+    private bool _speakerClaimed;    // song-start was called for the song on screen
     private readonly PlayLimiter _limiter;
     private double _songDuration   = 39;   // overridden by ffprobe at runtime
     private Process? _audioProcess;
@@ -72,6 +74,7 @@ public partial class MainWindow : Window
 
         _library = new SongLibrary(Path.Combine(AppContext.BaseDirectory, "assets"));
         _limiter = new PlayLimiter(_library.Limit);
+        _speaker = new SpeakerHooks(_library.Speaker);
         _hue = HueLights.Load(Path.Combine(AppContext.BaseDirectory, "assets"));
         if (_library.SpotifyCount > 0)
             _spotify = new SpotifyPlayer(_library.Spotify);
@@ -123,6 +126,7 @@ public partial class MainWindow : Window
         if (absDx < 30 && absDy < 30)
         {
             var now = DateTime.UtcNow;
+            if (_starting) return;    // a song is about to start
 
             // Picker up: a tap on a button plays that scene's song. Taps elsewhere, and
             // taps before the buttons have bounced in, are ignored.
@@ -132,7 +136,7 @@ public partial class MainWindow : Window
                 {
                     _lastTapAt = now;
                     ClosePicker();
-                    BeginBusEnter(scene);
+                    StartSong(scene);
                 }
                 return;
             }
@@ -198,7 +202,7 @@ public partial class MainWindow : Window
         var scenes = _library.Scenes.Take(4).ToList();
         if (scenes.Count <= 1)
         {
-            BeginBusEnter(scenes.FirstOrDefault() ?? "bus");
+            StartSong(scenes.FirstOrDefault() ?? "bus");
             return;
         }
 
@@ -220,13 +224,36 @@ public partial class MainWindow : Window
     //  Bus enter / exit
     // ════════════════════════════════════════════════════
 
-    /// <summary>Starts a song for the scene ("bus", "rainbow", "spider", …) and the scene.</summary>
-    private void BeginBusEnter(string scene)
+    /// <summary>Asks the speaker hook (if any) whether music may play, then starts the scene,
+    /// with its song or silently. Without a hook the answer is always yes, at once.</summary>
+    private async void StartSong(string scene)
+    {
+        if (_starting) return;
+        _starting = true;
+        bool withMusic = await _speaker.SongStartAsync();
+        _starting = false;
+
+        // Something else started in the meantime (a key press): give the speaker back
+        if (_phase != Phase.None || DataContext is ClockViewModel { IsAnimationPlaying: true })
+        {
+            if (_speaker.HasHooks) _speaker.SongEnd();
+            return;
+        }
+
+        _speakerClaimed = _speaker.HasHooks;
+        BeginBusEnter(scene, withMusic);
+    }
+
+    /// <summary>Starts a song for the scene ("bus", "rainbow", "spider", …) and the scene.
+    /// Without music (the speaker is busy) the scene plays on its own.</summary>
+    private void BeginBusEnter(string scene, bool withMusic = true)
     {
         var song = _library.Pick(scene);
 
         if (song is null)
             _songDuration = 39;
+        else if (song.SpotifyTrack != null && !withMusic && song.End <= 0)
+            _songDuration = _library.Speaker.SilentSceneSeconds;   // Soloist won't tell us the length
         else if (song.SpotifyTrack != null)
             _songDuration = song.End > 0 ? Math.Max(5, song.End - song.Start) : UnknownSpotifyLength;
         else
@@ -247,7 +274,9 @@ public partial class MainWindow : Window
         if (DataContext is ClockViewModel vm)
             vm.StartBusAnimation();
 
-        if (song?.SpotifyTrack != null && _spotify != null)
+        if (!withMusic)
+            StopAudio();
+        else if (song?.SpotifyTrack != null && _spotify != null)
         {
             StopAudio();
             Task.Run(EnsureBluetoothConnected);
@@ -267,6 +296,11 @@ public partial class MainWindow : Window
         _autoDismissTimer?.Stop();
         _autoDismissTimer = null;
         StopAudio();
+        if (_speakerClaimed)
+        {
+            _speakerClaimed = false;
+            _speaker.SongEnd();
+        }
         _hue?.BusLeft();
         _progress = 0;
         _phase = Phase.BusExit;
@@ -500,13 +534,16 @@ public partial class MainWindow : Window
         catch { /* Audio is best-effort — don't crash the clock */ }
     }
 
-    /// <summary>Connects the Echo only if bluetoothctl says it is not already connected,
-    /// so the journal stays free of "already connected" complaints on every play.</summary>
-    private static void EnsureBluetoothConnected()
+    /// <summary>Connects the Bluetooth speaker from songs.json (if one is set) only if
+    /// bluetoothctl says it is not already connected, so the journal stays free of
+    /// "already connected" complaints on every play.</summary>
+    private void EnsureBluetoothConnected()
     {
+        string mac = _library.Speaker.Bluetooth.Trim();
+        if (mac.Length == 0) return;
         try
         {
-            using var info = Process.Start(new ProcessStartInfo("bluetoothctl", $"info {EchoMac}")
+            using var info = Process.Start(new ProcessStartInfo("bluetoothctl", $"info {mac}")
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true
             });
@@ -515,7 +552,7 @@ public partial class MainWindow : Window
             info.WaitForExit(3000);
             if (status.Contains("Connected: yes")) return;
 
-            using var connect = Process.Start(new ProcessStartInfo("bluetoothctl", $"connect {EchoMac}")
+            using var connect = Process.Start(new ProcessStartInfo("bluetoothctl", $"connect {mac}")
             {
                 UseShellExecute = false, CreateNoWindow = true
             });
@@ -573,15 +610,24 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Tapped during the nap: play the "come back soon" clip, but not more than
-    /// once every few seconds so a determined tapper doesn't get a stuttering loop.</summary>
-    private void PlayComeBackLater()
+    /// once every few seconds so a determined tapper doesn't get a stuttering loop. The
+    /// speaker hook is asked first like for a song (and told straight away that it's over;
+    /// the hook waits a while before putting the speaker back, so the clip still plays).</summary>
+    private async void PlayComeBackLater()
     {
         var now = DateTime.Now;
         if ((now - _lastClipAt).TotalSeconds < _library.Limit.ClipEverySeconds) return;
         if (_library.ComeBackLaterPath is not { } clip) return;
-
         _lastClipAt = now;
-        StartAudio(new Song(clip, 0, 0, _library.Limit.ComeBackLaterGain));
+
+        if (_starting) return;
+        _starting = true;
+        bool withMusic = await _speaker.SongStartAsync();
+        _starting = false;
+
+        if (withMusic && DataContext is ClockViewModel { IsAnimationPlaying: false })
+            StartAudio(new Song(clip, 0, 0, _library.Limit.ComeBackLaterGain));
+        if (_speaker.HasHooks) _speaker.SongEnd();
     }
 
     private void StopAudio()
@@ -607,6 +653,7 @@ public partial class MainWindow : Window
         _spotify?.Dispose();
         _hue?.RestoreNow(TimeSpan.FromSeconds(3));
         _hue?.Dispose();
+        _speaker.Dispose();
         base.OnClosed(e);
     }
 
@@ -667,7 +714,7 @@ public partial class MainWindow : Window
                     && DataContext is ClockViewModel nvm && !nvm.IsAnimationPlaying)
                 {
                     ClosePicker();
-                    BeginBusEnter(scenes[n]);
+                    StartSong(scenes[n]);
                 }
                 break;
             }

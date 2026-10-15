@@ -60,6 +60,7 @@ public sealed class SongLibrary
         public List<SongEntry> Songs { get; set; } = [];
         public LimitConfig? Limit { get; set; }
         public SpotifySettings? Spotify { get; set; }
+        public SpeakerSettings? Speaker { get; set; }
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -76,6 +77,7 @@ public sealed class SongLibrary
 
     public LimitConfig Limit { get; } = new();
     public SpotifySettings Spotify { get; } = new();
+    public SpeakerSettings Speaker { get; } = new();
     public string? ComeBackLaterPath { get; }
     public int Count => _songs.Count;
     public int SpotifyCount => _songs.Count(x => x.SpotifyTrack != null);
@@ -101,6 +103,7 @@ public sealed class SongLibrary
 
         if (lib?.Limit != null) Limit = lib.Limit;
         if (lib?.Spotify != null) Spotify = lib.Spotify;
+        if (lib?.Speaker != null) Speaker = lib.Speaker;
 
         if (!string.IsNullOrWhiteSpace(Limit.ComeBackLater))
         {

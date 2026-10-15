@@ -30,6 +30,15 @@
     "volume": 0
   },
 
+  // Where the music goes. bluetooth = speaker to reconnect before each play ("" for a wired
+  // output). songStart/songEnd = optional URLs POSTed around each song; a reply of
+  // { "play": false } to songStart means the scene plays without music.
+  "speaker": {
+    "bluetooth": "B8:5F:98:E4:FD:B1",
+    "songStart": "",
+    "songEnd": ""
+  },
+
   // Three plays that all start within 5 minutes => the bus naps for 90 seconds.
   // Tapping during the nap plays the clip (at most once every 20 seconds); holding a finger
   // on the screen for a moment ends the nap early.

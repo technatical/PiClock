@@ -195,6 +195,11 @@ Before each play the app runs `bluetoothctl connect` so an idle-disconnected Ech
     { "spotify": "https://open.spotify.com/track/7zua2xKHb2xX9g5KBkQROb", "animation": "head" }
   ],
   "spotify": { "soloist": "ws://127.0.0.1:9090", "volume": 0 },
+  "speaker": {
+    "bluetooth": "B8:5F:98:E4:FD:B1",  // reconnected before each play; "" for a wired output
+    "songStart": "",                     // optional URL POSTed before each song
+    "songEnd": ""                        // optional URL POSTed after it
+  },
   "limit": {
     "plays": 3,               // this many plays...
     "spanMinutes": 5,         // ...all starting within this window...
@@ -214,6 +219,8 @@ cd ~/PiClock/assets
 cp come-back-soon.mp3 come-back-soon.orig.mp3
 ffmpeg -y -i come-back-soon.orig.mp3 -af "loudnorm=I=-12:TP=-1.0:LRA=7" -ar 44100 -b:a 128k come-back-soon.mp3
 ```
+
+`speaker` says where the music goes. With `bluetooth` set, PiClock reconnects that speaker before each play if it has dropped. With a wired output (a USB sound card into an amplifier, say), leave it empty and make that output PipeWire's default. `songStart` and `songEnd` let something else get the amplifier ready: PiClock POSTs to `songStart` before a song and waits up to `waitSeconds` (6) for the reply. A JSON reply of `{ "play": false }` means "not now", and the scene plays without music (a Spotify song without `end` then runs `silentSceneSeconds`, 60). Any other reply, an error, or no reply in time plays the song as usual, so a broken hook never silences the clock. `songEnd` is POSTed when the song ends; the "come back soon" clip uses both too.
 
 Taps are debounced: every tap resets a timer and only a tap that follows `tapDebounceSeconds` of quiet is acted on. A flurry of taps starts the bus once and cannot dismiss it.
 
