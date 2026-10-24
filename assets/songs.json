@@ -22,8 +22,8 @@
     // The Wiggles, "Head, Shoulders, Knees And Toes"
     { "spotify": "https://open.spotify.com/track/7zua2xKHb2xX9g5KBkQROb", "animation": "head" },
 
-    // Rachel Rambach, "Up and Down"
-    { "spotify": "https://open.spotify.com/track/29MISkSHFxP8nj64RTSJvN", "animation": "ball" }
+    // Ms. Rachel, "Up and Down"
+    { "spotify": "https://open.spotify.com/track/0XQK2PKER5EmnnagQ5uWpg", "animation": "ball" }
   ],
 
   // Spotify songs are played by Spotify Soloist on the Pi, controlled over its local
