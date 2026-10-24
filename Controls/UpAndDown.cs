@@ -6,9 +6,8 @@ namespace PiClock.Controls;
 /// <summary>
 /// The "Up and Down" scene (Ms. Rachel): a big beach ball on the sunny backdrop does what
 /// the song says. It floats up and drops down, rolls side to side, turns around, squats
-/// down low and bounces, in the song's order and on its beat. The moves come from the
-/// <see cref="Timeline"/> table, then the ball bounces until the end and away off the
-/// right edge as the music stops.
+/// down low and bounces, each at the moment it is sung (the <see cref="Cues"/> table),
+/// then bounces away off the right edge as the music stops.
 /// </summary>
 public class UpAndDown : SongScene
 {
@@ -25,55 +24,73 @@ public class UpAndDown : SongScene
     public override IReadOnlyList<string>? LightColors { get; } =
         ["#E53935", "#FDD835", "#1E88E5", "#43A047", "#FB8C00"];
 
-    private enum Move { Hello, UpDown, ReachUp, DropDown, Low, Sway, Turn, Bounce, Bye }
+    private enum Move { Hello, Up, Down, Low, Sway, Turn, Bounce, Bye }
+
+    private enum Word { Hello, Up, Down, Low, Sway, Turn, Bye }
 
     private static readonly string[] Words =
-        ["Up and Down!", "Up!", "Up!", "Down!", "Down low!", "Side to side!", "Turn around!", "Up and down!", "Bye bye!"];
+        ["Up and Down!", "Up!", "Down!", "Down low!", "Side to side!", "Turn around!", "Bye bye!"];
 
     private static readonly IBrush[] WordFill =
-        new[] { "#43A047", "#1E88E5", "#1E88E5", "#FB8C00", "#E53935", "#8E24AA", "#00897B", "#43A047", "#43A047" }
+        new[] { "#43A047", "#1E88E5", "#FB8C00", "#E53935", "#8E24AA", "#00897B", "#43A047" }
             .Select(c => (IBrush)new SolidColorBrush(Color.Parse(c))).ToArray();
 
     // ══════════════════════════════════════════════════════════════
-    //  Timing. The song is about 139 beats a minute. The section times are estimates
-    //  (from the lyrics, not measured against the recording): if the words on screen run
-    //  early or late, change IntroSeconds; if one section drifts, change its bar counts.
+    //  Timing, from notes taken while listening (seconds from the start of the song).
+    //  Each move lasts until the next cue. To nudge one, change its time.
     // ══════════════════════════════════════════════════════════════
 
-    private const double Bpm = 139;
-    private const double Beat = 60 / Bpm, Bar = 4 * Beat;
-    private const double IntroSeconds = 5.0;     // ball rolls in while the intro plays
+    private const double Bar = 4 * 60 / 139.0;   // the song is about 139 beats a minute
     private const double OutroSeconds = 2.5;     // ball bounces away at the very end
+    private const double BlendSeconds = 0.25;    // each move eases in from where the last one left the ball
 
-    private readonly record struct Step(Move Move, double Bars);
+    /// <summary>A = for Up, the height to rise from (0 = grass, 1 = top); for Bounce, the
+    /// seconds per hop. B = for Up, the height to rise to.</summary>
+    private readonly record struct Cue(double At, Move Move, double A = 0, double B = 1);
 
-    /// <summary>The moves after the intro, in order. Whatever time is left after them is
-    /// bouncing (the song ends on a long run of up-and-down), then the bounce away.</summary>
-    private static readonly Step[] Timeline =
+    // A bounce cue starts half a hop before the first sung "up", so the ball is at the
+    // top on each "up" and lands on each "down".
+    private static readonly Cue[] Cues =
     [
-        // First chorus: up and down twice, side to side, turn around, bounce
-        new(Move.UpDown, 2), new(Move.UpDown, 2),
-        new(Move.Sway, 2), new(Move.Turn, 2),
-        new(Move.Bounce, 4),
+        new(0.0,  Move.Hello),
 
-        // Second chorus: reach up, drop down, stay down low (twice), side to side, turn
-        // around, bounce, side to side, turn around
-        new(Move.ReachUp, 1), new(Move.DropDown, 1), new(Move.Low, 2),
-        new(Move.ReachUp, 1), new(Move.DropDown, 1), new(Move.Low, 2),
-        new(Move.Sway, 2), new(Move.Turn, 2),
-        new(Move.Bounce, 4),
-        new(Move.Sway, 2), new(Move.Turn, 2),
+        // First chorus
+        new(4.5,  Move.Up),                      // up
+        new(7.2,  Move.Down),                    // down
+        new(11.1, Move.Up, 0, 0.55),             // up,
+        new(12.3, Move.Up, 0.55, 1),             //   up,
+        new(14.0, Move.Down),                    //   down
+        new(17.7, Move.Sway),                    // side to side
+        new(22.0, Move.Turn),                    // turn around
+        new(24.4 - Bar / 2, Move.Bounce, Bar),   // up and down, bouncing
+
+        // Second chorus
+        new(31.1, Move.Up, 0, 0.55),             // reach up,
+        new(32.7, Move.Up, 0.55, 1),             //   up,
+        new(34.0, Move.Down),                    //   down,
+        new(36.5, Move.Low),                     //   stay down low
+        new(37.9, Move.Up, 0, 0.55),             // reach up,
+        new(39.5, Move.Up, 0.55, 1),             //   up,
+        new(41.1, Move.Down),                    //   down,
+        new(43.2, Move.Low),                     //   stay down low
+        new(45.1, Move.Sway),                    // side to side
+        new(49.3, Move.Turn),                    // turn around
+        new(51.9 - Bar / 2, Move.Bounce, Bar),   // up and down, bouncing (on through the middle)
+
+        // Last time round, then bouncing to the end
+        new(72.6, Move.Sway),                    // side to side
+        new(76.7, Move.Turn),                    // turn around
+        new(79.3 - 0.65, Move.Bounce, 1.3),      // up and down, bouncing, a bit quicker
     ];
 
-    // Within an up-and-down (fractions of it): float up, hover, then drop and bounce
-    private const double RiseEnd = 0.42, HoverEnd = 0.52;
     private const double Rebound = 0.5;          // each bounce reaches this fraction of the last one's speed
+    private const double DropSeconds = 1.4;      // a drop from the top, bounces and all
 
     /// <summary>Where the ball is and how it looks. Lift is in px above resting on the
     /// grass; Sx/Sy stretch it about the point where it touches the ground (a negative Sx
     /// is the ball turned round, seen from behind); Impact is the landing puff, 1 at
     /// touchdown fading to 0.</summary>
-    private readonly record struct Ball(double X, double Lift, double Sx, double Sy, double Spin, Move Word, double Impact);
+    private readonly record struct Ball(double X, double Lift, double Sx, double Sy, double Spin, Word Word, double Impact);
 
     public override void Render(DrawingContext context)
     {
@@ -97,7 +114,7 @@ public class UpAndDown : SongScene
         var b = BallAt(t, SongDuration, w, r, maxLift);
 
         // Shadow on the grass: smaller and fainter the higher the ball goes
-        double k = 1 - b.Lift / maxLift * 0.7;
+        double k = 1 - Math.Clamp(b.Lift / maxLift, 0, 1) * 0.7;
         using (context.PushOpacity(0.4 + 0.6 * k))
             context.DrawEllipse(ShadowFill, null, new Point(b.X, ground + 4 * s), r * 0.9 * k, r * 0.18 * k);
 
@@ -114,118 +131,110 @@ public class UpAndDown : SongScene
     {
         double cx = w / 2;
         double drift = t * 0.6;                    // a slow turn all the time, so it never looks frozen
-        double byeAt = Math.Max(IntroSeconds, length - OutroSeconds);
+        double byeAt = Math.Max(Cues[1].At, length - OutroSeconds);
 
         // Bounce away off the right edge
         if (t >= byeAt)
         {
             double o = t - byeAt;
             double x = cx + o * w * 0.35;
-            double hop = o % (2 * Beat) / (2 * Beat);
-            return new(x, Math.Sin(hop * Math.PI) * maxLift * 0.18, 1, 1, drift + (x - cx) / r, Move.Bye, 0);
+            double hop = o % (Bar / 2) / (Bar / 2);
+            return new(x, Math.Sin(hop * Math.PI) * maxLift * 0.18, 1, 1, drift + (x - cx) / r, Word.Bye, 0);
         }
 
-        // Roll in from the left, slowing to a stop in the middle
-        if (t < IntroSeconds)
+        int i = Cues.Length - 1;
+        while (i > 0 && Cues[i].At > t) i--;
+        double End(int k) => k + 1 < Cues.Length ? Math.Min(Cues[k + 1].At, byeAt) : byeAt;
+
+        var cue = Cues[i];
+        double e = t - cue.At;
+        var now = Do(cue, e, End(i) - cue.At, cx, r, maxLift, drift);
+        if (i == 0 || e >= BlendSeconds) return now;
+
+        // Ease in from where the previous move left the ball
+        var prev = Cues[i - 1];
+        double prevLen = cue.At - prev.At;
+        var was = Do(prev, prevLen, prevLen, cx, r, maxLift, drift);
+        double f = e / BlendSeconds;
+        f = f * f * (3 - 2 * f);
+        double Mix(double a, double b) => a + (b - a) * f;
+        return now with
         {
-            double x = -r + (cx + r) * EaseOut(t / Math.Min(IntroSeconds, 3));
-            return new(x, 0, 1, 1, drift + (x - cx) / r, Move.Hello, 0);
-        }
-
-        // Find the step we're in; after the table it's bouncing until the bounce away
-        double at = IntroSeconds;
-        foreach (var step in Timeline)
-        {
-            double d = step.Bars * Bar;
-            if (t < at + d && at < byeAt)
-                return Do(step.Move, (t - at) / d, Math.Round(step.Bars * 2), cx, r, maxLift, drift);
-            at += d;
-        }
-
-        double left = byeAt - at;
-        double hops = Math.Max(1, Math.Round(left / (2 * Beat)));
-        return Do(Move.Bounce, (t - at) / left, hops, cx, r, maxLift, drift);
+            X = Mix(was.X, now.X), Lift = Mix(was.Lift, now.Lift),
+            Sx = Mix(was.Sx, now.Sx), Sy = Mix(was.Sy, now.Sy), Spin = Mix(was.Spin, now.Spin)
+        };
     }
 
-    /// <summary>One move, p = 0..1 through it. Each starts and ends with the ball resting in
-    /// the middle (except reach up, which ends at the top for the drop that follows) and
-    /// with its own extra spin a whole number of turns, so moves join up smoothly.</summary>
-    private static Ball Do(Move move, double p, double hops, double cx, double r, double maxLift, double drift)
+    /// <summary>One move, e seconds into it, d seconds long.</summary>
+    private static Ball Do(Cue cue, double e, double d, double cx, double r, double maxLift, double drift)
     {
-        switch (move)
+        switch (cue.Move)
         {
-            case Move.UpDown:
+            case Move.Hello:
             {
-                if (p < RiseEnd)
-                {
-                    double e = Smooth(p / RiseEnd);
-                    return new(cx, e * maxLift, 1, 1, drift + e * Math.PI * 0.6, Move.ReachUp, 0);
-                }
-                if (p < HoverEnd)
-                {
-                    double q = (p - RiseEnd) / (HoverEnd - RiseEnd);
-                    double wobble = Math.Sin(q * Math.PI * 2) * maxLift * 0.03;
-                    return new(cx, maxLift + wobble, 1, 1, drift + Math.PI * 0.6, Move.ReachUp, 0);
-                }
-                double tau = (p - HoverEnd) / ((1 - HoverEnd) * 0.92);
-                var (lift, squash, puff) = Drop(tau);
-                return new(cx, lift * maxLift, 1 + squash, 1 - squash,
-                    drift + Math.PI * 0.6 + Math.Min(tau, 1) * Math.PI * 1.4, Move.DropDown, puff);
+                // Roll in from the left, slowing to a stop in the middle
+                double x = -r * 2 + (cx + r * 2) * EaseOut(e / Math.Min(d, 3));
+                return new(x, 0, 1, 1, drift + (x - cx) / r, Word.Hello, 0);
             }
 
-            case Move.ReachUp:
+            case Move.Up:
             {
-                double e = Smooth(Math.Min(1, p / 0.8));
-                double wobble = p > 0.8 ? Math.Sin((p - 0.8) / 0.2 * Math.PI) * maxLift * 0.03 : 0;
-                return new(cx, e * maxLift + wobble, 1, 1, drift + e * Math.PI, Move.ReachUp, 0);
+                // Float up, then hang there wobbling a little
+                double rise = Math.Min(d * 0.85, 1.4);
+                double p = Smooth(Math.Min(1, e / rise));
+                double wobble = e > rise ? Math.Sin((e - rise) * 4) * maxLift * 0.025 : 0;
+                double lift = cue.A + (cue.B - cue.A) * p;
+                return new(cx, lift * maxLift + wobble, 1, 1, drift + lift * Math.PI, Word.Up, 0);
             }
 
-            case Move.DropDown:
+            case Move.Down:
             {
-                double tau = p / 0.92;
-                var (lift, squash, puff) = Drop(tau);
+                var (lift, squash, puff) = Drop(e / Math.Min(DropSeconds, d));
                 return new(cx, lift * maxLift, 1 + squash, 1 - squash,
-                    drift + Math.PI + Math.Min(tau, 1) * Math.PI, Move.DropDown, puff);
+                    drift + (2 - lift) * Math.PI, Word.Down, puff);
             }
 
             case Move.Low:
             {
                 // Squat flat against the grass, breathing a little, then pop back round
-                double k = Math.Min(Smooth(Math.Min(1, p / 0.15)), Smooth(Math.Min(1, (1 - p) / 0.15)));
-                double squash = k * (0.3 + 0.03 * Math.Sin(p * Math.PI * 8));
-                return new(cx, 0, 1 + squash, 1 - squash, drift, Move.Low, 0);
+                double ramp = Math.Min(0.25, d / 3);
+                double k = Smooth(Math.Clamp(Math.Min(e, d - e) / ramp, 0, 1));
+                double squash = k * (0.3 + 0.03 * Math.Sin(e * 9));
+                return new(cx, 0, 1 + squash, 1 - squash, drift, Word.Low, 0);
             }
 
             case Move.Sway:
             {
-                // Roll left and right, twice each way, turning as it rolls
-                double x = cx + Math.Sin(p * Math.PI * 4) * r * 2.4;
-                return new(x, 0, 1, 1, drift + (x - cx) / r, Move.Sway, 0);
+                // Roll one way and the other (whole leans, about 1.8 s each), turning as it rolls
+                double cycles = Math.Max(1, Math.Round(d / 3.6));
+                double x = cx + Math.Sin(e / d * Math.PI * 2 * cycles) * r * 2.4;
+                return new(x, 0, 1, 1, drift + (x - cx) / r, Word.Sway, 0);
             }
 
             case Move.Turn:
             {
                 // A little hop while it turns round twice: squeezed to a sliver side-on,
                 // seen from behind (mirrored) halfway round
-                double e = Smooth(p);
-                double c = Math.Cos(e * Math.PI * 4);
+                double p = Math.Min(1, e / Math.Min(d, 2.2));
+                double c = Math.Cos(Smooth(p) * Math.PI * 4);
                 double sx = Math.Sign(c) * Math.Max(Math.Abs(c), 0.08);
-                return new(cx, Math.Sin(p * Math.PI) * maxLift * 0.25, sx, 1, drift, Move.Turn, 0);
+                return new(cx, Math.Sin(p * Math.PI) * maxLift * 0.25, sx, 1, drift, Word.Turn, 0);
             }
 
             case Move.Bounce:
             {
-                // Quick hops, one every two beats, squashing on each landing
-                double q = p * hops % 1;
-                double lift = 4 * q * (1 - q) * maxLift * 0.32;
+                // Hops of A seconds, squashing on each landing: "Up!" around the top of
+                // each hop (the sung "up"), "Down!" around each landing
+                double q = e / cue.A % 1;
+                double lift = 4 * q * (1 - q) * maxLift * 0.45;
                 double near = Math.Max(0, 1 - Math.Min(q, 1 - q) / 0.07);
                 double squash = near * 0.18;
                 double puff = q < 0.3 ? (1 - q / 0.3) * 0.6 : 0;
-                return new(cx, lift, 1 + squash, 1 - squash, drift, Move.Bounce, puff);
+                return new(cx, lift, 1 + squash, 1 - squash, drift, q is >= 0.25 and < 0.75 ? Word.Up : Word.Down, puff);
             }
 
             default:
-                return new(cx, 0, 1, 1, drift, move, 0);
+                return new(cx, 0, 1, 1, drift, Word.Hello, 0);
         }
     }
 
@@ -321,7 +330,7 @@ public class UpAndDown : SongScene
         }
     }
 
-    private void DrawLabel(DrawingContext ctx, double w, double y, double s, Move word)
+    private void DrawLabel(DrawingContext ctx, double w, double y, double s, Word word)
     {
         string text = $"♪  {Words[(int)word]}  ♪";
         double bounce = Math.Sin(Tick * 0.06) * 4 * s;
