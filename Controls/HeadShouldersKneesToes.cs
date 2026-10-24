@@ -6,21 +6,45 @@ namespace PiClock.Controls;
 /// <summary>
 /// The "Head, Shoulders, Knees and Toes" scene: a cartoon kid on the sunny backdrop touches
 /// each body part as it is sung (squatting down for knees and toes), the word showing at the
-/// top. Like the song, it gets faster and faster. It waves hello at the start and throws its
-/// arms up for the end.
+/// top, each touch landing at the moment it is sung (the <see cref="Cues"/> table). It waves
+/// hello at the start and in the music before the song proper, and throws its arms up for
+/// the end.
 /// </summary>
 public class HeadShouldersKneesToes : SongScene
 {
     private enum Pose { Head, Shoulders, Knees, Toes, Eyes, Ears, Mouth, Nose, Wave, Yay }
 
-    // One verse: head, shoulders, knees and toes, knees and toes (twice), and eyes and ears
-    // and mouth and nose, head, shoulders, knees and toes, knees and toes
-    private static readonly Pose[] Verse =
+    // ══════════════════════════════════════════════════════════════
+    //  Timing, from notes taken while listening (seconds from the start of the song):
+    //  the moment each touch is sung. The hand moves just before, so it lands on the word.
+    //  To nudge a touch, change its time.
+    // ══════════════════════════════════════════════════════════════
+
+    private readonly record struct Cue(double At, Pose Pose);
+
+    /// <summary>Each "knees and toes" is two touches: knees on the line, toes halfway to the next.</summary>
+    private static Cue[] KneesAndToes(double at, double next) =>
+        [new(at, Pose.Knees), new((at + next) / 2, Pose.Toes)];
+
+    private static readonly Cue[] Cues =
     [
-        Pose.Head, Pose.Shoulders, Pose.Knees, Pose.Toes, Pose.Knees, Pose.Toes,
-        Pose.Head, Pose.Shoulders, Pose.Knees, Pose.Toes, Pose.Knees, Pose.Toes,
-        Pose.Eyes, Pose.Ears, Pose.Mouth, Pose.Nose,
-        Pose.Head, Pose.Shoulders, Pose.Knees, Pose.Toes, Pose.Knees, Pose.Toes,
+        // Learning them one at a time
+        new(6.2, Pose.Head), new(7.8, Pose.Shoulders), new(9.5, Pose.Knees), new(10.9, Pose.Toes),
+        new(12.6, Pose.Head), new(13.9, Pose.Shoulders), new(15.6, Pose.Knees), new(17.1, Pose.Toes),
+        new(18.7, Pose.Eyes), new(20.1, Pose.Ears), new(21.7, Pose.Mouth), new(23.2, Pose.Nose),
+        new(24.8, Pose.Head), new(26.4, Pose.Shoulders), new(27.9, Pose.Knees), new(29.5, Pose.Toes),
+
+        // A wave while the music runs into the song
+        new(31.5, Pose.Wave),
+
+        // The song
+        new(37.6, Pose.Head), new(38.9, Pose.Shoulders), ..KneesAndToes(39.8, 41.2), ..KneesAndToes(41.2, 43.7),
+        new(43.7, Pose.Head), new(45.2, Pose.Shoulders), ..KneesAndToes(45.9, 47.5), ..KneesAndToes(47.5, 49.2),
+        new(49.2, Pose.Eyes), new(50.6, Pose.Ears), new(52.2, Pose.Mouth), new(53.9, Pose.Nose),
+        new(56.0, Pose.Head), new(57.5, Pose.Shoulders), ..KneesAndToes(58.5, 59.8), ..KneesAndToes(59.8, 61.1),
+
+        // Arms up for the end
+        new(62.0, Pose.Yay),
     ];
 
     private static readonly Pose[] IconLoop = [Pose.Head, Pose.Shoulders, Pose.Knees, Pose.Toes];
@@ -46,10 +70,6 @@ public class HeadShouldersKneesToes : SongScene
     public override IReadOnlyList<string>? LightColors { get; } =
         ["#E53935", "#FDD835", "#1E88E5", "#8E24AA"];
 
-    // ── Timing: touches per second, rising through the song as it speeds up ──
-    private const double StartRate = 1.1, EndRate = 2.4;
-    private const double IntroSeconds = 1.5, OutroSeconds = 2.5;
-
     public override void Render(DrawingContext context)
     {
         if (!IsPlaying) return;
@@ -64,7 +84,7 @@ public class HeadShouldersKneesToes : SongScene
         DrawBackdrop(context, w, h, grassTop, s);
 
         double t = Tick * TickMs / 1000.0;
-        var (from, to, move, hold) = PoseAt(t, SongDuration);
+        var (from, to, move, hold) = PoseAt(t);
 
         // A little hop on every touch
         double hop = hold * Math.Sin(Math.Min(1, hold * 2) * Math.PI) * 8 * s;
@@ -75,23 +95,30 @@ public class HeadShouldersKneesToes : SongScene
 
     /// <summary>The pose being left, the pose being reached, how far the move is (0..1) and
     /// how long the touch has been held (0..1 of the rest of the beat).</summary>
-    private static (Pose From, Pose To, double Move, double Hold) PoseAt(double t, double length)
+    private static (Pose From, Pose To, double Move, double Hold) PoseAt(double t)
     {
-        if (t < IntroSeconds)
-            return (Pose.Wave, Pose.Wave, 1, 0);
+        Pose PoseOf(int i) => i < 0 ? Pose.Wave : Cues[i].Pose;
+        double AtOf(int i) => i < 0 ? 0 : Cues[i].At;
 
-        double singing = Math.Max(1, length - IntroSeconds - OutroSeconds);
-        double u = t - IntroSeconds;
-        if (u > singing)
-            return (Pose.Toes, Pose.Yay, Math.Clamp((u - singing) / 0.5, 0, 1), 0);
+        // Cues reached so far; the last of them is the pose being held
+        int k = 0;
+        while (k < Cues.Length && Cues[k].At <= t) k++;
 
-        // Touch count is the integral of a rate rising linearly from StartRate to EndRate
-        double beats = StartRate * u + (EndRate - StartRate) * u * u / (2 * singing);
-        int n = (int)beats;
-        double f = beats - n;
-        var from = n == 0 ? Pose.Wave : Verse[(n - 1) % Verse.Length];
-        var to = Verse[n % Verse.Length];
-        return (from, to, Math.Clamp(f / 0.4, 0, 1), Math.Clamp((f - 0.4) / 0.6, 0, 1));
+        // Moving to the next touch: the move takes up to 0.45 s (less when the touches come
+        // quickly) and ends right on the cue
+        if (k < Cues.Length)
+        {
+            double gap = Cues[k].At - AtOf(k - 1);
+            double move = Math.Min(0.45, gap * 0.5);
+            double from = Cues[k].At - move;
+            if (t >= from)
+                return (PoseOf(k - 1), PoseOf(k), (t - from) / move, 0);
+        }
+
+        // Holding a touch; hold runs 0..1 over the first moments (sparkles and a hop)
+        double held = t - AtOf(k - 1);
+        double hold = k == 0 ? 0 : Math.Clamp(held / 0.8, 0, 1);
+        return (PoseOf(k - 2), PoseOf(k - 1), 1, hold);
     }
 
     // ══════════════════════════════════════════════════════════════
