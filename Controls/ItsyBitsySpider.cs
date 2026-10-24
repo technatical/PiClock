@@ -7,7 +7,8 @@ namespace PiClock.Controls;
 /// The spider scene: a house with a water spout down its corner and a friendly spider that
 /// acts out each verse. It climbs up the spout, down comes the rain and washes it out onto
 /// the grass, out comes the sun (with a smile) and dries up the rain, and up the spout it
-/// climbs again. The song is split into whole verses so the last one ends with the music.
+/// climbs again, each at the moment it is sung (the <see cref="Verses"/> table). Between
+/// verses it does a little jig at the top.
 /// </summary>
 public class ItsyBitsySpider : SongScene
 {
@@ -36,16 +37,53 @@ public class ItsyBitsySpider : SongScene
     private static readonly IBrush CheekFill   = new SolidColorBrush(Color.FromArgb(140, 255, 120, 150));
     private static readonly IBrush PupilFill   = new SolidColorBrush(Color.Parse("#111111"));
 
+    /// <summary>What's happening: the intro, then per verse the climb, the rain, the wash
+    /// out, the sun, the drying, the climb up again and a jig at the top through the music
+    /// between verses. Also indexes <see cref="Lines"/>.</summary>
+    private enum Phase { Intro, Climb, Rain, Wash, Sun, Dry, Again, Jig }
+
     private static readonly string[] Lines =
-        ["Up the water spout!", "Down came the rain!", "Out came the sun!", "Up again!"];
+        ["Itsy bitsy spider!", "Up the water spout!", "Down came the rain!", "Washed the spider out!",
+         "Out came the sun!", "Dried up all the rain!", "Up again!", "Up again!"];
 
     public override IReadOnlyList<string>? LightColors { get; } =
         ["#4A90D9", "#7FC8F8", "#FFD34D", "#FFB347"];
 
-    // ── Timing computed from song duration: whole verses of about 22 s ──
-    private const double VerseSeconds = 22;
-    private int Verses       => Math.Max(1, (int)Math.Round(SongDuration / VerseSeconds));
-    private double VerseTicks => (double)TotalTicks / Verses;
+    // ══════════════════════════════════════════════════════════════
+    //  Timing, from notes taken while listening (seconds from the start of the song).
+    //  Start = "itsy bitsy spider", Down = "down came the rain", Wash = "washed the spider
+    //  out", Sun = "out came the sun", Dry = "dried up all the rain", Again = "and the itsy
+    //  bitsy spider" (walks back to the spout), Up = back at the top. To nudge a moment,
+    //  change its time.
+    // ══════════════════════════════════════════════════════════════
+
+    private readonly record struct Verse(double Start, double Down, double Wash, double Sun, double Dry, double Again, double Up);
+
+    private static readonly Verse[] Verses =
+    [
+        new(  3.9,   8.9,  11.3,  13.4,  16.0,  18.1,  21.0),
+        new( 30.3,  34.7,  36.6,  39.6,  41.9,  43.4,  46.0),
+        new( 57.1,  61.1,  63.9,  66.0,  67.7,  69.7,  73.6),
+        new( 84.3,  87.5,  89.6,  92.0,  94.0,  96.0,  98.2),
+        new(109.1, 113.8, 115.8, 117.8, 120.0, 122.6, 125.4),
+    ];
+
+    /// <summary>The phase at time t: which verse, seconds into the phase and how long it lasts.</summary>
+    private static (Phase Phase, int Verse, double E, double D) Where(double t)
+    {
+        if (t < Verses[0].Start)
+            return (Phase.Intro, 0, t, Verses[0].Start);
+
+        int v = Verses.Length - 1;
+        while (Verses[v].Start > t) v--;
+        var x = Verses[v];
+        double next = v + 1 < Verses.Length ? Verses[v + 1].Start : double.MaxValue;
+        double[] at = [x.Start, x.Down, x.Wash, x.Sun, x.Dry, x.Again, x.Up, next];
+
+        int k = 0;
+        while (at[k + 1] <= t) k++;
+        return ((Phase)(k + 1), v, t - at[k], at[k + 1] - at[k]);
+    }
 
     // Fixed raindrop positions: x as a share of the width, a phase, a speed factor
     private static readonly (double X, double Phase, double Speed)[] Drops = MakeDrops();
@@ -68,21 +106,49 @@ public class ItsyBitsySpider : SongScene
         double w = sz.Width, h = sz.Height;
         double s = Math.Min(w / 1280.0, h / 800.0);    // uniform scale
 
-        // Where we are in the song: verse number and the 0..1 position inside it
-        int verse = Math.Min(Verses - 1, (int)(Tick / VerseTicks));
-        double f = Math.Clamp((Tick - verse * VerseTicks) / VerseTicks, 0, 1);
-        int part = Math.Min(3, (int)(f * 4));          // climb, rain, sun, climb again
-        double p = f * 4 - part;                       // 0..1 inside the part
+        // Where we are in the song
+        double t = Tick * TickMs / 1000.0;
+        var (phase, verse, e, d) = Where(t);
+        var cue = Verses[verse];
 
-        // How stormy it is: clouds roll in early in the rain part, clear early in the sun part
-        double storm = part switch
+        // The weather: clouds roll in and the rain starts on "down came the rain", the spout
+        // gushes, the sun clears it all on "out came the sun" and smiles until the spider
+        // climbs again; the puddle dries while the rain is dried up
+        double storm = phase switch
         {
-            1 => EaseOut(p / 0.25),
-            2 => 1 - EaseOut(p / 0.35),
+            Phase.Rain => EaseOut(e / 1.2),
+            Phase.Wash => 1,
+            Phase.Sun  => 1 - EaseOut(e / 1.2),
             _ => 0
         };
-        double rain = part == 1 ? Math.Clamp((p - 0.1) / 0.15, 0, 1) : part == 2 ? Math.Clamp(1 - p / 0.2, 0, 1) : 0;
-        double sunny = part == 2 ? EaseOut((p - 0.15) / 0.3) : part == 3 ? 1 - EaseOut(p / 0.4) : 0;
+        double rain = phase switch
+        {
+            Phase.Rain => Math.Clamp((e - 0.3) / 0.5, 0, 1),
+            Phase.Wash => 1,
+            Phase.Sun  => Math.Clamp(1 - e / 0.6, 0, 1),
+            _ => 0
+        };
+        double gush = phase switch
+        {
+            Phase.Rain => Math.Clamp((e - 0.8) / 0.4, 0, 1),
+            Phase.Wash => 1,
+            Phase.Sun  => Math.Clamp(1 - e / 0.6, 0, 1),
+            _ => 0
+        };
+        double sunny = phase switch
+        {
+            Phase.Sun   => EaseOut((e - 0.3) / 1.0),
+            Phase.Dry   => 1,
+            Phase.Again => 1 - EaseOut(e / 1.5),
+            _ => 0
+        };
+        double filled = EaseOut((t - cue.Down - 0.8) / 2.5);
+        double puddle = phase switch
+        {
+            Phase.Rain or Phase.Wash or Phase.Sun => filled,
+            Phase.Dry => filled * (1 - EaseOut(e / d)),
+            _ => 0
+        };
 
         double grassTop = h * 0.80;
 
@@ -106,7 +172,6 @@ public class ItsyBitsySpider : SongScene
         context.DrawRectangle(GrassFill, null, new Rect(0, grassTop, w, h - grassTop));
 
         // 2) Puddle under the spout: fills while it rains, dries up in the sun
-        double puddle = part == 1 ? EaseOut((p - 0.3) / 0.5) : part == 2 ? 1 - EaseOut((p - 0.2) / 0.6) : 0;
         if (puddle > 0.01)
             context.DrawEllipse(PuddleFill, null, new Point(mouthX + 120 * s, grassTop + 32 * s), 170 * s * puddle, 22 * s * puddle);
 
@@ -115,18 +180,18 @@ public class ItsyBitsySpider : SongScene
         DrawSpout(context, wallR, pipeX, pipeW, gutterY, mouthX, mouthY, s);
 
         // 4) Water rushing out of the spout while it rains
-        if (part == 1 && p > 0.25 || part == 2 && p < 0.15)
-            DrawGush(context, mouthX, mouthY, s, part == 2 ? 1 - p / 0.15 : Math.Clamp((p - 0.25) / 0.1, 0, 1));
+        if (gush > 0.01)
+            DrawGush(context, mouthX, mouthY, s, gush);
 
         // 5) Rain in front of everything but the spider's sun
         if (rain > 0.01) DrawRain(context, w, grassTop, s, rain);
 
         // 6) The spider
-        var (sx, sy, spin, legSpeed, wet) = SpiderPose(verse, part, p, pipeX, topY, bottomY, mouthX, mouthY, landX, landY, s);
+        var (sx, sy, spin, legSpeed, wet) = SpiderPose(phase, verse, e, d, pipeX, topY, bottomY, mouthX, mouthY, landX, landY, s);
         DrawSpider(context, sx, sy, spiderR, Tick * legSpeed, spin, wet);
 
         // Drying off in the sun: sparkles round the spider
-        if (part == 2 && p > 0.45)
+        if (phase == Phase.Dry)
             for (int i = 0; i < 6; i++)
             {
                 double tw = Math.Sin(Tick * 0.15 + i * 1.7);
@@ -136,57 +201,67 @@ public class ItsyBitsySpider : SongScene
             }
 
         // 7) The line being sung, at the top
-        DrawLabel(context, w, h * 0.04, s, part);
+        // "Itsy bitsy spider" is sung in the first half of the climb and the climb again
+        bool itsy = phase is Phase.Climb or Phase.Again && e < d / 2;
+        DrawLabel(context, w, h * 0.04, s, itsy ? (int)Phase.Intro : (int)phase);
     }
 
-    /// <summary>Spider position, spin, leg speed and how wet it is for this part of the verse.
-    /// The first verse starts at the bottom of the spout; later ones start at the top, where
-    /// the last "up again" left it.</summary>
+    /// <summary>Spider position, spin, leg speed and how wet it is, e seconds into a phase d
+    /// seconds long. It waits at the bottom of the spout through the intro and climbs in the
+    /// first verse; later verses start at the top, where the last "up again" left it.</summary>
     private (double X, double Y, double Spin, double LegSpeed, double Wet) SpiderPose(
-        int verse, int part, double p, double pipeX, double topY, double bottomY,
+        Phase phase, int verse, double e, double d, double pipeX, double topY, double bottomY,
         double mouthX, double mouthY, double landX, double landY, double s)
     {
-        switch (part)
+        switch (phase)
         {
-            case 0:     // climbing up (or, after the first verse, a happy jig at the top)
-                if (verse == 0)
-                    return (pipeX, bottomY + (topY - bottomY) * EaseInOut(p) + Bob(s), 0, 0.25, 0);
-                return (pipeX + Math.Sin(Tick * 0.12) * 8 * s, topY + Math.Abs(Math.Sin(Tick * 0.12)) * -10 * s, Math.Sin(Tick * 0.12) * 0.25, 0.3, 0);
+            case Phase.Intro:   // at the foot of the spout, ready to go
+                return (pipeX, bottomY + Bob(s), 0, 0.1, 0);
 
-            case 1:     // waits at the top, the rain pushes it down the spout and out the bottom
+            case Phase.Climb when verse == 0:
             {
-                if (p < 0.35)
-                    return (pipeX + Math.Sin(Tick * 0.6) * 2 * s * p, topY, 0, 0.1, 0);   // shivering
-                if (p < 0.55)
-                {
-                    double t = EaseIn((p - 0.35) / 0.2);
-                    return (pipeX, topY + (mouthY - 20 * s - topY) * Math.Min(1, t), 0, 0.6, 0.5);
-                }
-                // Out of the spout mouth in an arc, tumbling, onto the grass
-                double u = Math.Clamp((p - 0.55) / 0.3, 0, 1);
-                double x = mouthX + (landX - mouthX) * u;
-                double y = mouthY + (landY - mouthY) * u - Math.Sin(u * Math.PI) * 90 * s;
-                return (x, y, u * Math.PI * 4, 0.6, 1);
-            }
-
-            case 2:     // on the grass while the sun dries it: shakes off, then smiles
-            {
-                double shake = p < 0.45 ? Math.Sin(Tick * 0.9) * 0.15 : 0;
-                return (landX, landY + Bob(s) * 0.5, shake, p < 0.45 ? 0.05 : 0.15, Math.Clamp(1 - p / 0.7, 0, 1));
-            }
-
-            default:    // walks back to the spout and climbs up again
-            {
-                if (p < 0.3)
-                {
-                    double t = EaseInOut(p / 0.3);
-                    double x = landX + (pipeX - landX) * t;
-                    double y = landY + (bottomY - landY) * t + Math.Abs(Math.Sin(Tick * 0.2)) * -8 * s;
-                    return (x, y, 0, 0.35, 0);
-                }
-                double c = EaseInOut((p - 0.3) / 0.65);
+                double c = EaseInOut(e / Math.Max(0.5, d - 0.4));
                 return (pipeX, bottomY + (topY - bottomY) * c + Bob(s), 0, 0.25, 0);
             }
+
+            case Phase.Rain:    // shivering at the top as the rain comes down
+                return (pipeX + Math.Sin(Tick * 0.6) * 2 * s * Math.Min(1, e), topY, 0, 0.1, 0);
+
+            case Phase.Wash:    // pushed down the spout, out of its mouth in a tumbling arc onto the grass
+            {
+                const double slide = 0.9, fly = 1.0;
+                if (e < slide)
+                    return (pipeX, topY + (mouthY - 20 * s - topY) * EaseIn(e / slide), 0, 0.6, 0.5);
+                double u = Math.Clamp((e - slide) / fly, 0, 1);
+                double x = mouthX + (landX - mouthX) * u;
+                double y = mouthY + (landY - mouthY) * u - Math.Sin(u * Math.PI) * 90 * s;
+                return (x, y, u * Math.PI * 4, u < 1 ? 0.6 : 0.05, 1);
+            }
+
+            case Phase.Sun:     // on the grass in the sunshine, shaking off the water
+                return (landX, landY + Bob(s) * 0.5, Math.Sin(Tick * 0.9) * 0.15, 0.05,
+                    1 - 0.5 * Math.Clamp(e / d, 0, 1));
+
+            case Phase.Dry:     // dry and smiling
+                return (landX, landY + Bob(s) * 0.5, 0, 0.15, 0.5 * Math.Clamp(1 - e / (d * 0.6), 0, 1));
+
+            case Phase.Again:   // walks back to the spout and climbs up again
+            {
+                double walk = Math.Min(1.0, d * 0.35);
+                if (e < walk)
+                {
+                    double c = EaseInOut(e / walk);
+                    double x = landX + (pipeX - landX) * c;
+                    double y = landY + (bottomY - landY) * c + Math.Abs(Math.Sin(Tick * 0.2)) * -8 * s;
+                    return (x, y, 0, 0.35, 0);
+                }
+                double up = EaseInOut((e - walk) / (d - walk));
+                return (pipeX, bottomY + (topY - bottomY) * up + Bob(s), 0, 0.25, 0);
+            }
+
+            default:            // a happy jig at the top
+                return (pipeX + Math.Sin(Tick * 0.12) * 8 * s, topY + Math.Abs(Math.Sin(Tick * 0.12)) * -10 * s,
+                    Math.Sin(Tick * 0.12) * 0.25, 0.3, 0);
         }
     }
 
