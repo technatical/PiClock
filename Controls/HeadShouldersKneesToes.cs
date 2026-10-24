@@ -145,7 +145,9 @@ public class HeadShouldersKneesToes : SongScene
     private static Point Bend(Point a, Point target, double l1, double l2, double cx, int side)
     {
         var v = target - a;
-        double d = Math.Clamp(Math.Sqrt(v.X * v.X + v.Y * v.Y), Math.Abs(l1 - l2) + 15, l1 + l2 - 0.5);
+        // Limits scale with the limb, so a tiny kid (a button popping in) can't invert them
+        double d = Math.Clamp(Math.Sqrt(v.X * v.X + v.Y * v.Y),
+            Math.Abs(l1 - l2) + (l1 + l2) * 0.075, (l1 + l2) * 0.9975);
         double baseAngle = Math.Atan2(v.Y, v.X);
         double spread = Math.Acos(Math.Clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1));
 

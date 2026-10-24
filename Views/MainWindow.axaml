@@ -154,6 +154,7 @@
         <controls:ILoveARainbow x:Name="RainbowScene"/>
         <controls:ItsyBitsySpider x:Name="SpiderScene"/>
         <controls:HeadShouldersKneesToes x:Name="HeadScene"/>
+        <controls:UpAndDown x:Name="BallScene"/>
     </Panel>
 
     <!-- 🔘 Song picker: a big animated button per scene, shown over the clock after a tap -->

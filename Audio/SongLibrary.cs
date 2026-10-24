@@ -42,7 +42,7 @@ public sealed class SongLibrary
         public string File { get; set; } = "";
         /// <summary>Spotify song link (Share > Copy Song Link) or spotify:track: URI, in place of File.</summary>
         public string Spotify { get; set; } = "";
-        /// <summary>Scene to show: "bus" (default), "rainbow" or "spider".</summary>
+        /// <summary>Scene to show: "bus" (default), "rainbow", "spider", "head" or "ball".</summary>
         public string Animation { get; set; } = "bus";
         public double Start { get; set; }
         public double FadeIn { get; set; }

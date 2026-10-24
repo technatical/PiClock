@@ -195,11 +195,11 @@ public partial class MainWindow : Window
     //  Song picker
     // ════════════════════════════════════════════════════
 
-    /// <summary>Shows a button per scene (up to four). With only one scene there is
+    /// <summary>Shows a button per scene (up to five). With only one scene there is
     /// nothing to choose, so its song starts straight away.</summary>
     private void OpenPicker()
     {
-        var scenes = _library.Scenes.Take(4).ToList();
+        var scenes = _library.Scenes.Take(5).ToList();
         if (scenes.Count <= 1)
         {
             StartSong(scenes.FirstOrDefault() ?? "bus");
@@ -433,6 +433,7 @@ public partial class MainWindow : Window
             "rainbow" => this.FindControl<SongScene>("RainbowScene")!,
             "spider"  => this.FindControl<SongScene>("SpiderScene")!,
             "head"    => this.FindControl<SongScene>("HeadScene")!,
+            "ball"    => this.FindControl<SongScene>("BallScene")!,
             _         => this.FindControl<SongScene>("BusScene")!
         };
 
@@ -699,15 +700,17 @@ public partial class MainWindow : Window
                 }
                 break;
 
-            // 1-4 = play the scene on that picker button straight away
-            case Key.D1 or Key.D2 or Key.D3 or Key.D4 or Key.NumPad1 or Key.NumPad2 or Key.NumPad3 or Key.NumPad4:
+            // 1-5 = play the scene on that picker button straight away
+            case Key.D1 or Key.D2 or Key.D3 or Key.D4 or Key.D5
+              or Key.NumPad1 or Key.NumPad2 or Key.NumPad3 or Key.NumPad4 or Key.NumPad5:
             {
                 int n = e.Key switch
                 {
                     Key.D1 or Key.NumPad1 => 0,
                     Key.D2 or Key.NumPad2 => 1,
                     Key.D3 or Key.NumPad3 => 2,
-                    _                     => 3
+                    Key.D4 or Key.NumPad4 => 3,
+                    _                     => 4
                 };
                 var scenes = _library.Scenes;
                 if (n < scenes.Count && _phase == Phase.None

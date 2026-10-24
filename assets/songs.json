@@ -5,7 +5,7 @@
   // end    = seconds (from the start of the file) to stop at; trims a silent tail (optional)
   // fadeOut= seconds of fade-out ending at "end" (optional)
   // gain   = dB adjustment (optional; positive = louder, no peak limiting, keep it small)
-  // animation = the scene that plays with it: "bus" (default), "rainbow", "spider" or "head"
+  // animation = the scene that plays with it: "bus" (default), "rainbow", "spider", "head" or "ball"
   //
   // A tap shows one button per scene (in the order listed here); tapping a button plays a
   // song for that scene. A Spotify song has "spotify" (Share > Copy Song Link) instead of
@@ -20,7 +20,10 @@
     { "spotify": "https://open.spotify.com/track/2t03vqSeWEX0HjtdozYSpr", "animation": "spider" },
 
     // The Wiggles, "Head, Shoulders, Knees And Toes"
-    { "spotify": "https://open.spotify.com/track/7zua2xKHb2xX9g5KBkQROb", "animation": "head" }
+    { "spotify": "https://open.spotify.com/track/7zua2xKHb2xX9g5KBkQROb", "animation": "head" },
+
+    // Rachel Rambach, "Up and Down"
+    { "spotify": "https://open.spotify.com/track/29MISkSHFxP8nj64RTSJvN", "animation": "ball" }
   ],
 
   // Spotify songs are played by Spotify Soloist on the Pi, controlled over its local
@@ -34,9 +37,9 @@
   // output). songStart/songEnd = optional URLs POSTed around each song; a reply of
   // { "play": false } to songStart means the scene plays without music.
   "speaker": {
-    "bluetooth": "B8:5F:98:E4:FD:B1",
-    "songStart": "",
-    "songEnd": ""
+    "bluetooth": "",
+    "songStart": "http://127.0.0.1:8080/api/clock/song-start",
+    "songEnd": "http://127.0.0.1:8080/api/clock/song-end"
   },
 
   // Three plays that all start within 5 minutes => the bus naps for 90 seconds.

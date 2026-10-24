@@ -8,7 +8,8 @@ namespace PiClock.Controls;
 
 /// <summary>
 /// Shown over the clock after a tap: one big round button per song scene (bus, rainbow,
-/// spider, the head-shoulders-knees-and-toes kid), each with its own little animation. The
+/// spider, the head-shoulders-knees-and-toes kid, the up-and-down ball), each with its own
+/// little animation. Up to four sit in one row; five go in two rows (three over two). The
 /// buttons bounce in one after another, then bob gently until one is tapped. The window does the hit-testing via
 /// <see cref="ButtonAt"/>; this control only draws.
 /// </summary>
@@ -88,11 +89,19 @@ public class SongPicker : Control
     {
         double w = Bounds.Width, h = Bounds.Height;
         int n = Math.Max(1, _scenes.Count);
-        double r = Math.Min(h * 0.24, w / (n * 2.7));
-        double gap = (w - n * 2 * r) / (n + 1);
-        var centers = Enumerable.Range(0, _scenes.Count)
-            .Select(i => new Point(gap + r + i * (2 * r + gap), h * 0.5))
-            .ToArray();
+        int rows = n > 4 ? 2 : 1;
+        int perRow = (n + rows - 1) / rows;               // the top row gets the extra one
+        double r = Math.Min(rows == 1 ? h * 0.24 : h * 0.19, w / (perRow * 2.7));
+        double pitch = 2 * r + (w - perRow * 2 * r) / (perRow + 1);
+
+        var centers = new Point[_scenes.Count];
+        for (int i = 0; i < centers.Length; i++)
+        {
+            int row = i / perRow, col = i % perRow;
+            int inRow = Math.Min(perRow, centers.Length - row * perRow);
+            double y = rows == 1 ? h * 0.5 : h * (row == 0 ? 0.28 : 0.72);
+            centers[i] = new Point(w / 2 + (col - (inRow - 1) / 2.0) * pitch, y);
+        }
         return (centers, r);
     }
 
@@ -138,6 +147,7 @@ public class SongPicker : Control
             case "rainbow": DrawRainbowIcon(ctx, c, r, t); break;
             case "spider":  DrawSpiderIcon(ctx, c, r, t); break;
             case "head":    HeadShouldersKneesToes.DrawIcon(ctx, c, r, t); break;
+            case "ball":    UpAndDown.DrawIcon(ctx, c, r, t); break;
             default:        DrawNoteIcon(ctx, c, r, t); break;
         }
     }
