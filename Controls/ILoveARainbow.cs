@@ -6,11 +6,95 @@ namespace PiClock.Controls;
 /// <summary>
 /// The rainbow scene: the bus's sunny backdrop (no road), with a rainbow that paints itself
 /// in band by band, ripples and shimmers for the song, and is wiped away again so the last
-/// band disappears as the music stops. Smiling clouds sit on its feet, flowers sway in the
-/// grass, and the colour names take turns at the top while that band pulses.
+/// band disappears as the music stops. Smiling clouds sit on its feet and flowers sway in
+/// the grass. It follows the song from the <see cref="Cues"/> table: each colour's band pops
+/// wide and glows as its name is sung, hearts pop up through "I love a rainbow" with the
+/// whole arc swelling on "rainbow", a ripple runs through it on the "oh"s, and in the middle
+/// grey clouds and rain come, the colours flash and the sun comes back out.
 /// </summary>
 public class ILoveARainbow : SongScene
 {
+    private enum Kind { Colour, Love, Oh, Clouds, Rain, Flash, Sun }
+
+    /// <summary>Band = the colour (Colour) or the word number in the phrase, 0-3 (Love).</summary>
+    private readonly record struct Cue(double At, Kind Kind, int Band = 0);
+
+    // ══════════════════════════════════════════════════════════════
+    //  Timing, from notes taken while listening (seconds from the start of the song). The
+    //  notes' timer started about TapDelay late, so it is added to every time. To nudge one
+    //  moment, change its time; to shift them all, change TapDelay.
+    // ══════════════════════════════════════════════════════════════
+
+    private const double TapDelay = 0.3;
+
+    private static Cue[] Colours(params double[] at) =>
+        at.Select((t, i) => new Cue(t + TapDelay, Kind.Colour, i)).ToArray();
+
+    private static Cue[] Love(params double[] at) =>
+        at.Select((t, i) => new Cue(t + TapDelay, Kind.Love, i)).ToArray();
+
+    private static Cue One(double at, Kind kind) => new(at + TapDelay, kind);
+
+    private static readonly Cue[] Cues =
+    [
+        .. Colours(6.7, 8.2, 9.6, 11.1, 12.8, 14.2, 16.6),
+        .. Colours(19.2, 20.6, 22.1, 23.6, 25.3, 26.8, 29.0),
+        .. Love(30.5, 30.8, 31.1, 31.5), .. Love(33.5, 33.8, 34.2, 34.6), .. Love(36.6, 37.0, 37.4, 37.8),
+        One(39.6, Kind.Oh),
+
+        .. Colours(44.2, 45.8, 47.2, 48.8, 50.4, 51.9, 54.1),
+        .. Love(55.6, 55.9, 56.2, 56.6), .. Love(58.5, 58.9, 59.4, 59.8), .. Love(61.7, 62.1, 62.9, 63.2),
+        One(64.7, Kind.Oh),
+
+        // The middle: clouds, rain, colour, colour, sunlight
+        One(70.2, Kind.Clouds), One(71.9, Kind.Rain),
+        One(75.3, Kind.Flash), One(76.8, Kind.Flash), One(78.6, Kind.Sun),
+
+        .. Love(93.3, 93.6, 93.9, 94.3), .. Love(96.2, 96.5, 96.9, 97.3), .. Love(99.3, 99.7, 100.1, 100.5),
+        One(102.3, Kind.Oh),
+        .. Love(106.0, 106.3, 106.8, 107.2), .. Love(108.9, 109.2, 109.6, 109.9), .. Love(111.9, 112.3, 112.6, 113.0),
+        One(114.9, Kind.Oh),
+    ];
+
+    private static readonly IBrush LoveFill   = new SolidColorBrush(Color.Parse("#FF4F8B"));
+    private static readonly IBrush CloudyFill = new SolidColorBrush(Color.Parse("#7B8794"));
+    private static readonly IBrush RainyFill  = new SolidColorBrush(Color.Parse("#2F80ED"));
+    private static readonly IBrush SunnyFill  = new SolidColorBrush(Color.Parse("#FFC93C"));
+    private static readonly IBrush DarkText   = new SolidColorBrush(Color.Parse("#333333"));
+    private static readonly IBrush StormCloud = new SolidColorBrush(Color.FromArgb(235, 120, 128, 140));
+    private static readonly IBrush StormSky   = new SolidColorBrush(Color.FromArgb(150, 80, 90, 105));
+    private static readonly IBrush RainFill   = new SolidColorBrush(Color.FromArgb(210, 200, 225, 255));
+    private static readonly IBrush GlowFill   = new SolidColorBrush(Color.FromArgb(150, 255, 255, 255));
+
+    // Fixed raindrop positions: x as a share of the width, a phase, a speed factor
+    private static readonly (double X, double Phase, double Speed)[] Drops =
+        Enumerable.Range(0, 70).Select(i => new Random(31 + i))
+            .Select(r => (r.NextDouble(), r.NextDouble(), 0.8 + r.NextDouble() * 0.5)).ToArray();
+
+    private double Seconds => Tick * TickMs / 1000.0;
+
+    /// <summary>The latest cue reached (-1 before the first) and seconds since it.</summary>
+    private (int Index, double Age) Latest()
+    {
+        double t = Seconds;
+        int k = -1;
+        while (k + 1 < Cues.Length && Cues[k + 1].At <= t) k++;
+        return (k, k < 0 ? t : t - Cues[k].At);
+    }
+
+    /// <summary>Seconds since the most recent cue of this kind (and, if given, band), or
+    /// infinity if there hasn't been one.</summary>
+    private double Since(Kind kind, int band = -1)
+    {
+        double t = Seconds;
+        for (int k = Cues.Length - 1; k >= 0; k--)
+            if (Cues[k].At <= t && Cues[k].Kind == kind && (band < 0 || Cues[k].Band == band))
+                return t - Cues[k].At;
+        return double.PositiveInfinity;
+    }
+
+    private static double At(Kind kind) => Cues.First(c => c.Kind == kind).At;
+
     private static readonly Color[] Bands =
     [
         Color.Parse("#FF3B30"),   // red (outside)
@@ -41,11 +125,12 @@ public class ILoveARainbow : SongScene
     public override IReadOnlyList<string>? LightColors { get; } =
         ["#FF3B30", "#FF9500", "#FFD60A", "#34C759", "#0A84FF", "#5856D6", "#AF52DE"];
 
-    // ── Timing computed from song duration ──
-    private int EnterTicks     => Math.Min(200, TotalTicks / 8);             // ~4 s paint-in
-    private int ExitTicks      => Math.Min(300, TotalTicks / 6);             // last ~6 s wipe-away
-    private int ExitStartTick  => Math.Max(EnterTicks + 50, TotalTicks - ExitTicks);
-    private const int TicksPerColour = 150;                                  // 3 s per colour name
+    // ── Paint-in before the first colour is sung; wipe-away over the last ~5 s, but not
+    //    before the last "oh" has had a moment (unless the song is shorter than the notes) ──
+    private int EnterTicks     => Math.Min(300, TotalTicks / 8);             // ~6 s paint-in
+    private int LastCueTick    => (int)(Cues[^1].At * 1000 / TickMs);
+    private int ExitStartTick  => Math.Max(EnterTicks + 50,
+        Math.Max(TotalTicks - 250, Math.Min(LastCueTick + 125, TotalTicks - 100)));
 
     /// <summary>Fraction of the enter time each band takes; the rest staggers their starts.</summary>
     private const double BandShare = 0.55;
@@ -80,22 +165,63 @@ public class ILoveARainbow : SongScene
         double outer = Math.Min(w * 0.40, cy - h * 0.15);
         double band = outer * 0.075;
 
-        // 1) Sky, sun, drifting clouds, grass
+        var (cue, age) = Latest();
+        var kind = cue < 0 ? (Kind?)null : Cues[cue].Kind;
+
+        // 1) Sky, sun, drifting clouds, grass; in the middle of the song, a storm
         DrawBackdrop(context, w, h, grassTop, s);
+        double storm = Storm(), rain = Rain();
+        if (storm > 0.01)
+        {
+            using (context.PushOpacity(storm))
+                context.DrawRectangle(StormSky, null, new Rect(0, 0, w, grassTop));
+            DrawStormClouds(context, w, h, s, storm);
+        }
+
+        // On "sunlight" the sun swells and glows for a while
+        double sunAge = Since(Kind.Sun);
+        if (sunAge < 6)
+        {
+            double k = Math.Sin(Math.Min(1, sunAge / 0.6) * Math.PI / 2) * Math.Clamp((6 - sunAge) / 2, 0, 1);
+            DrawSun(context, w * 0.85, h * 0.13, 55 * s * (1 + 0.35 * k + 0.04 * k * Math.Sin(Tick * 0.15)), s);
+        }
 
         // 2) The rainbow, outside band first
+        int featured = kind == Kind.Colour ? Cues[cue].Band : -1;
+        double feature = featured < 0 ? 0 : 1 - 0.45 * EaseOut((age - 0.5) / 0.6);   // 1 → 0.55
+        double pop = PopAll();
+        double ohAge = Since(Kind.Oh);
+        double ripple = ohAge < 5 ? Math.Clamp(1 - ohAge / 5, 0, 1) : 0;
+
         for (int i = 0; i < Bands.Length; i++)
         {
             var (a0, a1) = BandSpan(i);
             if (a1 - a0 < 0.002) continue;
 
-            // Each band breathes in and out a little, a ripple running from red to violet
-            double r = outer - band * (i + 0.5) + Math.Sin(Tick * 0.05 - i * 0.6) * 3 * s;
+            // Each band breathes in and out a little, a ripple running from red to violet;
+            // a bigger, faster ripple after an "oh"
+            double r = outer - band * (i + 0.5) + Math.Sin(Tick * 0.05 - i * 0.6) * 3 * s
+                     + Math.Sin(Tick * 0.3 - i * 0.9) * 9 * s * ripple;
 
-            // The band whose name is showing pulses wider
-            double pulse = i == FeaturedBand() ? 0.18 + 0.12 * Math.Sin(Tick * 0.2) : 0;
-            var pen = new Pen(BandFill[i], band * (1.12 + pulse));
-            DrawArc(context, pen, cx, cy, r, a0, a1);
+            // The band being sung pops wide with a glow behind it; the others dim
+            double grow = pop + BandFlash(i);
+            double dim = 1;
+            if (featured >= 0)
+            {
+                if (i == featured)
+                {
+                    double burst = age < 0.15 ? age / 0.15 : 1;
+                    grow += (0.5 + 0.5 * (1 - Math.Min(1, age / 0.6))) * burst * 1.1 * feature
+                          + 0.06 * Math.Sin(Tick * 0.25);
+                    DrawArc(context, new Pen(GlowFill, band * (1.12 + grow) * 1.6) { LineCap = PenLineCap.Round },
+                            cx, cy, r, a0, a1);
+                }
+                else
+                    dim = 1 - 0.4 * Math.Min(1, age / 0.15) * feature;
+            }
+
+            using (context.PushOpacity(dim))
+                DrawArc(context, new Pen(BandFill[i], band * (1.12 + grow)), cx, cy, r, a0, a1);
 
             // A white shimmer glides along each band, a step behind the band outside it
             double shine = Wrap(Tick * 0.022 - i * 0.18, Math.PI + 0.8, -0.8);
@@ -104,6 +230,24 @@ public class ILoveARainbow : SongScene
                 DrawArc(context, new Pen(ShineFill, band * 0.45) { LineCap = PenLineCap.Round },
                         cx, cy, r, s0, s1);
         }
+
+        // Sparkles burst from the top of the band as its colour is sung
+        if (featured >= 0 && age < 0.8)
+        {
+            double r = outer - band * (featured + 0.5);
+            for (int k = 0; k < 6; k++)
+            {
+                double a = Math.PI / 2 + (k - 2.5) * 0.12;
+                double d = r + (k % 2 == 0 ? 1 : -1) * band * (1 + age * 4);
+                DrawSparkle(context, cx - d * Math.Cos(a), cy - d * Math.Sin(a), (12 - age * 12) * s);
+            }
+        }
+
+        // Rain falls in front of the rainbow
+        if (rain > 0.01) DrawRain(context, w, grassTop, s, rain);
+
+        // Hearts pop up on each word of "I love a rainbow"
+        DrawHearts(context, cx, cy, outer, s);
 
         // 3) Twinkling sparkles around the finished part of the arc
         var (redFrom, redTo) = BandSpan(0);
@@ -134,9 +278,143 @@ public class ILoveARainbow : SongScene
             DrawFlower(context, fx, fy, s, i);
         }
 
-        // 6) The featured colour's name at the top
-        if (Tick > EnterTicks && Tick < ExitStartTick)
-            DrawLabel(context, w, h * 0.04, s, FeaturedBand());
+        // 6) What's being sung, at the top, popping on each new word
+        if (kind is { } k2 && Tick < ExitStartTick)
+        {
+            double labelPop = 1 + 0.35 * Math.Max(0, 1 - age / 0.3);
+            switch (k2)
+            {
+                case Kind.Colour:
+                    DrawLabel(context, w, h * 0.04, s, BandNames[featured], BandFill[featured], LabelText[featured], labelPop);
+                    break;
+                case Kind.Love:
+                    DrawLabel(context, w, h * 0.04, s, "I love a rainbow!", LoveFill, Brushes.White, labelPop);
+                    break;
+                case Kind.Oh:
+                    DrawLabel(context, w, h * 0.04, s, "♥", LoveFill, Brushes.White, labelPop);
+                    break;
+                case Kind.Clouds:
+                    DrawLabel(context, w, h * 0.04, s, "Clouds!", CloudyFill, Brushes.White, labelPop);
+                    break;
+                case Kind.Rain:
+                    DrawLabel(context, w, h * 0.04, s, "Rain!", RainyFill, Brushes.White, labelPop);
+                    break;
+                case Kind.Flash:
+                {
+                    int b = (int)(Seconds * 3) % Bands.Length;
+                    DrawLabel(context, w, h * 0.04, s, "Colors!", BandFill[b], LabelText[b], labelPop);
+                    break;
+                }
+                case Kind.Sun:
+                    DrawLabel(context, w, h * 0.04, s, "Sunshine!", SunnyFill, DarkText, labelPop);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>How grey it is: clouds roll in on "clouds", clear on "sunlight".</summary>
+    private double Storm()
+    {
+        double t = Seconds, on = At(Kind.Clouds), off = At(Kind.Sun);
+        if (t < on) return 0;
+        return t < off ? EaseOut((t - on) / 1.2) : 1 - EaseOut((t - off) / 1.5);
+    }
+
+    /// <summary>How hard it rains: from "rain" until "sunlight".</summary>
+    private double Rain()
+    {
+        double t = Seconds, on = At(Kind.Rain), off = At(Kind.Sun);
+        if (t < on) return 0;
+        return t < off ? Math.Clamp((t - on) / 0.6, 0, 1) : Math.Clamp(1 - (t - off) / 0.8, 0, 1);
+    }
+
+    /// <summary>The whole arc swells on "rainbow" (the last word of the phrase) and settles.</summary>
+    private double PopAll()
+    {
+        double a = Since(Kind.Love, 3);
+        return a < 1 ? 0.45 * (1 - a) * (1 - a) * Math.Min(1, a / 0.08) : 0;
+    }
+
+    /// <summary>Extra width for band i: a flash running red to violet on each "color", and
+    /// the bands taking turns to pulse in the sunshine until the next chorus.</summary>
+    private double BandFlash(int i)
+    {
+        double f = Since(Kind.Flash);
+        double flash = 0;
+        if (f < 1.4)
+        {
+            double u = f * 7 - i;                         // reaches band i at i/7 s
+            if (u is > 0 and < 1) flash = Math.Sin(u * Math.PI) * 0.9;
+        }
+
+        var (latest, sun) = Latest();
+        if (latest >= 0 && Cues[latest].Kind == Kind.Sun && sun > 1)
+        {
+            double u = (sun - 1) * 2.5 % Bands.Length - i;    // one band every 0.4 s, round and round
+            if (u is > 0 and < 1) flash = Math.Max(flash, Math.Sin(u * Math.PI) * 0.5);
+        }
+        return flash;
+    }
+
+    private void DrawStormClouds(DrawingContext ctx, double w, double h, double s, double amount)
+    {
+        double slide = (1 - amount) * w * 0.6;
+        DrawGreyCloud(ctx, w * 0.18 - slide, h * 0.10, s * 2.6);
+        DrawGreyCloud(ctx, w * 0.50 - slide * 0.5, h * 0.06, s * 2.2);
+        DrawGreyCloud(ctx, w * 0.82 + slide, h * 0.12, s * 2.8);
+    }
+
+    private static void DrawGreyCloud(DrawingContext ctx, double x, double y, double s)
+    {
+        double r = 30 * s;
+        ctx.DrawEllipse(StormCloud, null, new Point(x, y), r, r * 0.7);
+        ctx.DrawEllipse(StormCloud, null, new Point(x - r * 0.75, y + r * 0.25), r * 0.7, r * 0.55);
+        ctx.DrawEllipse(StormCloud, null, new Point(x + r * 0.75, y + r * 0.15), r * 0.8, r * 0.55);
+    }
+
+    private void DrawRain(DrawingContext ctx, double w, double ground, double s, double amount)
+    {
+        var pen = new Pen(RainFill, 3 * s) { LineCap = PenLineCap.Round };
+        int count = (int)(Drops.Length * amount);
+        for (int i = 0; i < count; i++)
+        {
+            var (fx, phase, speed) = Drops[i];
+            double y = Wrap(phase * ground + Tick * 9 * s * speed, ground, 0);
+            double x = fx * w - y * 0.12;
+            ctx.DrawLine(pen, new Point(x, y), new Point(x - 4 * s, y + 22 * s));
+        }
+    }
+
+    /// <summary>A heart for each word of "I love a rainbow" sung in the last moment, popping up
+    /// left to right inside the arc and floating up as it fades; the last one is biggest.</summary>
+    private void DrawHearts(DrawingContext ctx, double cx, double cy, double outer, double s)
+    {
+        double t = Seconds;
+        foreach (var c in Cues)
+        {
+            if (c.Kind != Kind.Love || c.At > t || t - c.At > 1.3) continue;
+            double a = t - c.At;
+            double pop = a < 0.15 ? a / 0.15 * 1.2 : 1.2 - 0.2 * Math.Min(1, (a - 0.15) / 0.2);
+            double fade = Math.Clamp((1.3 - a) / 0.5, 0, 1);
+            double size = (c.Band == 3 ? 40 : 26) * s * pop;
+            double x = cx + (c.Band - 1.5) * outer * 0.32;
+            double y = cy - outer * 0.42 - a * 60 * s;
+            using (ctx.PushOpacity(fade))
+                DrawHeart(ctx, x, y, size);
+        }
+    }
+
+    private static void DrawHeart(DrawingContext ctx, double x, double y, double size)
+    {
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+        {
+            g.BeginFigure(new Point(x, y + size * 0.9), true);
+            g.CubicBezierTo(new Point(x - size * 1.2, y + size * 0.1), new Point(x - size * 0.7, y - size * 0.9), new Point(x, y - size * 0.3));
+            g.CubicBezierTo(new Point(x + size * 0.7, y - size * 0.9), new Point(x + size * 1.2, y + size * 0.1), new Point(x, y + size * 0.9));
+            g.EndFigure(true);
+        }
+        ctx.DrawGeometry(LoveFill, new Pen(Brushes.White, size * 0.08), geo);
     }
 
     /// <summary>The part of band i that is drawn now, as angles along the arc (0 = left foot,
@@ -163,9 +441,6 @@ public class ILoveARainbow : SongScene
         double shrink = Math.Clamp((TotalTicks - Tick) / 50.0, 0, 1);
         return Math.Min(grow, shrink);
     }
-
-    private int FeaturedBand() =>
-        Math.Max(0, Tick - EnterTicks) / TicksPerColour % Bands.Length;
 
     /// <summary>Arc of radius r round (cx, cy) over the top, from angle a0 to a1 (0 = left).</summary>
     private static void DrawArc(DrawingContext ctx, Pen pen, double cx, double cy, double r, double a0, double a1)
@@ -252,27 +527,29 @@ public class ILoveARainbow : SongScene
         ctx.DrawEllipse(CenterFill, null, new Point(hx, hy), pr * 0.6, pr * 0.6);
     }
 
-    private void DrawLabel(DrawingContext ctx, double w, double y, double s, int i)
+    /// <summary>The word at the top in a pill of the given colour, scaled by pop about its centre.</summary>
+    private void DrawLabel(DrawingContext ctx, double w, double y, double s, string word,
+                           IBrush fill, IBrush textFill, double pop)
     {
-        string text = $"♪  {BandNames[i]}  ♪";
+        string text = $"♪  {word}  ♪";
         double bounce = Math.Sin(Tick * 0.06) * 4 * s;
         double fontSize = Math.Max(28, 40 * s);
         var typeface = new Typeface("Inter", FontStyle.Normal, FontWeight.ExtraBold);
 
         var fmt = new FormattedText(text,
             System.Globalization.CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight, typeface, fontSize, LabelText[i]);
+            FlowDirection.LeftToRight, typeface, fontSize, textFill);
 
         double tx = (w - fmt.Width) / 2;
         double ty = y + bounce;
 
-        // Pill in the band's own colour
         double pad = 14 * s;
-        ctx.DrawRectangle(BandFill[i], new Pen(Brushes.White, 3 * s),
-            new RoundedRect(
-                new Rect(tx - pad, ty - pad * 0.4, fmt.Width + pad * 2, fmt.Height + pad * 0.8),
-                pad));
-
-        ctx.DrawText(fmt, new Point(tx, ty));
+        var box = new Rect(tx - pad, ty - pad * 0.4, fmt.Width + pad * 2, fmt.Height + pad * 0.8);
+        var c = box.Center;
+        using (ctx.PushTransform(Matrix.CreateTranslation(-c.X, -c.Y) * Matrix.CreateScale(pop, pop) * Matrix.CreateTranslation(c.X, c.Y)))
+        {
+            ctx.DrawRectangle(fill, new Pen(Brushes.White, 3 * s), new RoundedRect(box, pad));
+            ctx.DrawText(fmt, new Point(tx, ty));
+        }
     }
 }
