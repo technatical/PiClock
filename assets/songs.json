@@ -43,8 +43,8 @@
   },
 
   // Three plays that all start within 5 minutes => the bus naps for 90 seconds.
-  // Tapping during the nap plays the clip (at most once every 20 seconds); holding a finger
-  // on the screen for a moment ends the nap early.
+  // Tapping during the nap plays the clip (at most once every 20 seconds); holding one finger
+  // still on the screen for 3 seconds ends the nap early.
   "limit": {
     "plays": 3,
     "spanMinutes": 5,
@@ -54,6 +54,10 @@
     "clipEverySeconds": 20,
 
     // A tap only counts after this many quiet seconds since the previous tap
-    "tapDebounceSeconds": 2
+    "tapDebounceSeconds": 2,
+    // A tap can't end a song until it has played this long
+    "songGraceSeconds": 15,
+    // Grown-up hold: one finger, kept still, this long ends the nap
+    "grownUpHoldSeconds": 3
   }
 }

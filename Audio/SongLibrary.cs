@@ -28,6 +28,11 @@ public sealed class LimitConfig
     /// <summary>A tap only counts after this many quiet seconds since the previous tap,
     /// so a flurry of taps starts the bus once instead of starting and dismissing it.</summary>
     public double TapDebounceSeconds { get; set; } = 2;
+    /// <summary>A tap can't end a song until it has played this many seconds.</summary>
+    public double SongGraceSeconds { get; set; } = 15;
+    /// <summary>Holding one finger still this long ends the nap and clears the play count.
+    /// Long enough that a toddler resting a hand on the screen doesn't do it by accident.</summary>
+    public double GrownUpHoldSeconds { get; set; } = 3;
 }
 
 /// <summary>

@@ -13,9 +13,14 @@ namespace PiClock.Views;
 
 public partial class MainWindow : Window
 {
-    // ── Gesture tracking ──
+    // ── Gesture tracking (one finger at a time) ──
     private Point? _gestureStart;
     private DateTime _gestureStartTime;
+    private int _gesturePointerId;
+    private bool _gestureSpoiled;    // another finger (or a palm) touched during the gesture
+
+    // A gesture whose release never arrived is forgotten after this long
+    private const double StaleGestureSeconds = 10;
 
     // ── Transition animation ──
     private enum Phase { None, ModeOut, ModeIn, BusEnter, BusExit }
@@ -33,9 +38,6 @@ public partial class MainWindow : Window
     private const double InMs      = 250;   // smooth slide-in
     private const double BusMs     = 400;   // bus enter/exit
 
-    // A press held this long (without moving) ends the nap and clears the play count
-    private const double LongPressMs = 700;
-
     // ── Song picker: a tap shows one button per scene ──
     private SongPicker _picker = null!;
     private DispatcherTimer? _pickerTimer;
@@ -44,7 +46,7 @@ public partial class MainWindow : Window
     // ── Audio playback (mpv / Soloist → PipeWire → Bluetooth speaker or wired output) ──
     private readonly SongLibrary _library;
     private readonly SpeakerHooks _speaker;
-    private bool _starting;          // waiting for the song-start hook; taps are ignored meanwhile
+    private bool _starting;          // waiting for the song-start hook; taps do nothing meanwhile
     private bool _speakerClaimed;    // song-start was called for the song on screen
     private readonly PlayLimiter _limiter;
     private double _songDuration   = 39;   // overridden by ffprobe at runtime
@@ -103,14 +105,41 @@ public partial class MainWindow : Window
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        var now = DateTime.UtcNow;
+
+        // A second finger while one is already down spoils the gesture: palms, two hands
+        // and pinches are never a tap, a pick or a grown-up hold.
+        if (_gestureStart != null && e.Pointer.Id != _gesturePointerId
+            && (now - _gestureStartTime).TotalSeconds < StaleGestureSeconds)
+        {
+            _gestureSpoiled = true;
+            return;
+        }
+
         _gestureStart = e.GetPosition(this);
-        _gestureStartTime = DateTime.UtcNow;
+        _gestureStartTime = now;
+        _gesturePointerId = e.Pointer.Id;
+        _gestureSpoiled = false;
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        if (e.Pointer.Id == _gesturePointerId) _gestureStart = null;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_gestureStart is not { } start) return;
+        if (_gestureStart is not { } start || e.Pointer.Id != _gesturePointerId) return;
+
+        if (_gestureSpoiled)
+        {
+            // Still counts as tapping for the debounce, but does nothing
+            _gestureStart = null;
+            _lastTapAt = DateTime.UtcNow;
+            return;
+        }
 
         var end = e.GetPosition(this);
         double dx = end.X - start.X;           // positive = rightward
@@ -126,7 +155,14 @@ public partial class MainWindow : Window
         if (absDx < 30 && absDy < 30)
         {
             var now = DateTime.UtcNow;
-            if (_starting) return;    // a song is about to start
+
+            // A song is about to start (the speaker can take a few seconds). The tap still
+            // counts for the debounce, or the first tap once the bus arrives would end it.
+            if (_starting)
+            {
+                _lastTapAt = now;
+                return;
+            }
 
             // Picker up: a tap on a button plays that scene's song. Taps elsewhere, and
             // taps before the buttons have bounced in, are ignored.
@@ -141,9 +177,11 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // Long press: a grown-up ending the nap early (or clearing the play count)
-            if (ms >= LongPressMs)
+            // Long, still, one-finger hold: a grown-up ending the nap early (or clearing
+            // the play count). Shorter holds fall through and count as a tap.
+            if (ms >= _library.Limit.GrownUpHoldSeconds * 1000)
             {
+                _lastTapAt = now;
                 ResetNap();
                 return;
             }
@@ -155,7 +193,11 @@ public partial class MainWindow : Window
             if (tooSoon || _phase != Phase.None) return;
 
             if (vm.IsAnimationPlaying)
-                BeginBusExit();
+            {
+                // Grace period: a song can't be tapped away in its first moments
+                if ((now - _sceneStartedAt).TotalSeconds >= _library.Limit.SongGraceSeconds)
+                    BeginBusExit();
+            }
             else if (_limiter.IsLocked(DateTime.Now))
                 PlayComeBackLater();
             else
