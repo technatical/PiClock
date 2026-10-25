@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using PiClock.Audio;
 using PiClock.Controls;
 using PiClock.Lights;
+using PiClock.Logging;
 using PiClock.ViewModels;
 
 namespace PiClock.Views;
@@ -70,6 +71,9 @@ public partial class MainWindow : Window
     private DateTime _lastClipAt = DateTime.MinValue;
     private DateTime _lastTapAt  = DateTime.MinValue;
 
+    // ── Every touch and what came of it, in logs/taps-YYYY-MM-DD.csv ──
+    private readonly TapLog _tapLog = new(Path.Combine(AppContext.BaseDirectory, "logs"));
+
     public MainWindow()
     {
         InitializeComponent();
@@ -113,6 +117,8 @@ public partial class MainWindow : Window
             && (now - _gestureStartTime).TotalSeconds < StaleGestureSeconds)
         {
             _gestureSpoiled = true;
+            var p = e.GetPosition(this);
+            LogTouch("press", e.Pointer, p, 0, 0, now, "extra finger: spoils the touch");
             return;
         }
 
@@ -133,93 +139,128 @@ public partial class MainWindow : Window
         base.OnPointerReleased(e);
         if (_gestureStart is not { } start || e.Pointer.Id != _gesturePointerId) return;
 
-        if (_gestureSpoiled)
-        {
-            // Still counts as tapping for the debounce, but does nothing
-            _gestureStart = null;
-            _lastTapAt = DateTime.UtcNow;
-            return;
-        }
-
+        var now = DateTime.UtcNow;
         var end = e.GetPosition(this);
         double dx = end.X - start.X;           // positive = rightward
         double dy = start.Y - end.Y;           // positive = upward
         double absDx = Math.Abs(dx);
         double absDy = Math.Abs(dy);
-        double ms = (DateTime.UtcNow - _gestureStartTime).TotalMilliseconds;
+        double ms = (now - _gestureStartTime).TotalMilliseconds;
         _gestureStart = null;
 
-        if (DataContext is not ClockViewModel vm) return;
+        // State and timings are logged as they were before this touch changed them
+        var result = HandleRelease(end, absDx, absDy, ms, now, out var state, out var sinceLastTap, out var songSeconds);
+        _tapLog.Touch("release", e.Pointer.Id, PointerKind(e.Pointer), end.X, end.Y, ms,
+                      Math.Sqrt(dx * dx + dy * dy), sinceLastTap, songSeconds, state, result);
+    }
 
-        // ── Tap → song picker, or dismiss the song (kid-friendly mode) ──
-        if (absDx < 30 && absDy < 30)
+    /// <summary>Acts on a lifted finger and says what was done with it, for the tap log.</summary>
+    private string HandleRelease(Point end, double absDx, double absDy, double ms, DateTime now,
+                                 out string state, out double? sinceLastTap, out double? songSeconds)
+    {
+        sinceLastTap = _lastTapAt == DateTime.MinValue ? null : (now - _lastTapAt).TotalMilliseconds;
+        bool playing = DataContext is ClockViewModel { IsAnimationPlaying: true };
+        songSeconds = playing ? (now - _sceneStartedAt).TotalSeconds : null;
+        state = _starting ? "starting"
+              : _picker.IsOpen ? "picker"
+              : _phase != Phase.None ? "moving"
+              : playing ? "song"
+              : _limiter.IsLocked(DateTime.Now) ? "nap"
+              : "clock";
+
+        if (_gestureSpoiled)
         {
-            var now = DateTime.UtcNow;
-
-            // A song is about to start (the speaker can take a few seconds). The tap still
-            // counts for the debounce, or the first tap once the bus arrives would end it.
-            if (_starting)
-            {
-                _lastTapAt = now;
-                return;
-            }
-
-            // Picker up: a tap on a button plays that scene's song. Taps elsewhere, and
-            // taps before the buttons have bounced in, are ignored.
-            if (_picker.IsOpen)
-            {
-                if (_picker.IsReady && _picker.ButtonAt(end) is { } scene)
-                {
-                    _lastTapAt = now;
-                    ClosePicker();
-                    StartSong(scene);
-                }
-                return;
-            }
-
-            // Long, still, one-finger hold: a grown-up ending the nap early (or clearing
-            // the play count). Shorter holds fall through and count as a tap.
-            if (ms >= _library.Limit.GrownUpHoldSeconds * 1000)
-            {
-                _lastTapAt = now;
-                ResetNap();
-                return;
-            }
-
-            // Rolling debounce: every tap resets the clock, only a tap after a quiet
-            // spell is acted on. Mashing the screen can't cut the song short.
-            bool tooSoon = (now - _lastTapAt).TotalSeconds < _library.Limit.TapDebounceSeconds;
+            // Still counts as tapping for the debounce, but does nothing
             _lastTapAt = now;
-            if (tooSoon || _phase != Phase.None) return;
-
-            if (vm.IsAnimationPlaying)
-            {
-                // Grace period: a song can't be tapped away in its first moments
-                if ((now - _sceneStartedAt).TotalSeconds >= _library.Limit.SongGraceSeconds)
-                    BeginBusExit();
-            }
-            else if (_limiter.IsLocked(DateTime.Now))
-                PlayComeBackLater();
-            else
-                OpenPicker();
-            return;
+            return "ignored: more than one finger";
         }
 
+        if (DataContext is not ClockViewModel vm) return "ignored: no clock";
+
         // Swipe gestures disabled for now (toddler mode 😄)
-        // Uncomment to restore: swipe up/down = bus, left/right = cycle clock mode
+        // To restore (swipe up/down = bus, left/right = cycle clock mode), pass dx/dy in and add:
         //
         // if (dy > 80 && absDy > absDx * 1.5 && ms < 800
         //     && _phase == Phase.None && !vm.IsAnimationPlaying)
-        // { BeginBusEnter(); return; }
+        // { BeginBusEnter(); return "swipe: bus"; }
         //
         // if (dy < -80 && absDy > absDx * 1.5 && ms < 800
         //     && vm.IsAnimationPlaying && _phase == Phase.None)
-        // { BeginBusExit(); return; }
+        // { BeginBusExit(); return "swipe: ended song"; }
         //
         // if (absDx > 80 && absDx > absDy * 1.5 && ms < 800
         //     && _phase == Phase.None && !vm.IsAnimationPlaying)
-        // { BeginModeSlide(dx < 0 ? -1 : 1); return; }
+        // { BeginModeSlide(dx < 0 ? -1 : 1); return "swipe: mode"; }
+        if (absDx >= 30 || absDy >= 30) return "ignored: swipe";
+
+        // ── Tap → song picker, or dismiss the song (kid-friendly mode) ──
+
+        // A song is about to start (the speaker can take a few seconds). The tap still
+        // counts for the debounce, or the first tap once the bus arrives would end it.
+        if (_starting)
+        {
+            _lastTapAt = now;
+            return "ignored: song starting";
+        }
+
+        // Picker up: a tap on a button plays that scene's song. Taps elsewhere, and
+        // taps before the buttons have bounced in, are ignored.
+        if (_picker.IsOpen)
+        {
+            if (!_picker.IsReady) return "ignored: buttons not ready";
+            if (_picker.ButtonAt(end) is not { } scene) return "ignored: missed the buttons";
+            _lastTapAt = now;
+            ClosePicker();
+            StartSong(scene);
+            return $"picked {scene}";
+        }
+
+        // Long, still, one-finger hold: a grown-up ending the nap early (or clearing
+        // the play count). Shorter holds fall through and count as a tap.
+        if (ms >= _library.Limit.GrownUpHoldSeconds * 1000)
+        {
+            _lastTapAt = now;
+            ResetNap();
+            return "grown-up hold: nap reset";
+        }
+
+        // Rolling debounce: every tap resets the clock, only a tap after a quiet
+        // spell is acted on. Mashing the screen can't cut the song short.
+        bool tooSoon = (now - _lastTapAt).TotalSeconds < _library.Limit.TapDebounceSeconds;
+        _lastTapAt = now;
+        if (tooSoon) return "ignored: debounce";
+        if (_phase != Phase.None) return "ignored: animating";
+
+        if (vm.IsAnimationPlaying)
+        {
+            // Grace period: a song can't be tapped away in its first moments
+            if ((now - _sceneStartedAt).TotalSeconds < _library.Limit.SongGraceSeconds)
+                return "ignored: song grace period";
+            BeginBusExit();
+            return "ended song";
+        }
+        if (_limiter.IsLocked(DateTime.Now))
+        {
+            PlayComeBackLater();
+            return "nap: come-back clip";
+        }
+        OpenPicker();
+        return "opened picker";
     }
+
+    private void LogTouch(string evt, IPointer pointer, Point p, double heldMs, double movedPx,
+                          DateTime now, string result) =>
+        _tapLog.Touch(evt, pointer.Id, PointerKind(pointer), p.X, p.Y, heldMs, movedPx,
+                      _lastTapAt == DateTime.MinValue ? null : (now - _lastTapAt).TotalMilliseconds,
+                      null, "", result);
+
+    private static string PointerKind(IPointer pointer) => pointer.Type switch
+    {
+        PointerType.Touch => "touch",
+        PointerType.Mouse => "mouse",
+        PointerType.Pen => "pen",
+        _ => pointer.Type.ToString().ToLowerInvariant(),
+    };
 
     // ════════════════════════════════════════════════════
     //  Mode slide (swipe left / right)
@@ -310,6 +351,8 @@ public partial class MainWindow : Window
         _scene = SceneFor(song?.Animation);
         _sceneSong = song;
         _sceneStartedAt = DateTime.UtcNow;
+        _tapLog.Event("song-start", "song",
+            $"{scene}, {_songDuration:0}s{(withMusic ? "" : ", no music")}");
         _scene.SongDuration = _songDuration;
         _scene.IsPlaying = true;
 
@@ -335,6 +378,8 @@ public partial class MainWindow : Window
 
     private void BeginBusExit()
     {
+        _tapLog.Event("song-end", "song",
+            $"after {(DateTime.UtcNow - _sceneStartedAt).TotalSeconds:0}s of {_songDuration:0}s");
         _autoDismissTimer?.Stop();
         _autoDismissTimer = null;
         StopAudio();
@@ -610,6 +655,7 @@ public partial class MainWindow : Window
 
     private void BeginNap()
     {
+        _tapLog.Event("nap-start", "nap", "");
         var nap = this.FindControl<NapCountdown>("NapOverlay");
         if (nap == null) return;
 
@@ -644,6 +690,7 @@ public partial class MainWindow : Window
 
     private void EndNap()
     {
+        _tapLog.Event("nap-end", "nap", "");
         _napTimer?.Stop();
         _napTimer = null;
         _limiter.ClearLock();

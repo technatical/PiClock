@@ -20,3 +20,6 @@ assets/hue.json
 ## OS
 Thumbs.db
 .DS_Store
+
+## Tap logs written on the Pi
+logs/

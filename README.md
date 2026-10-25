@@ -227,6 +227,12 @@ ffmpeg -y -i come-back-soon.orig.mp3 -af "loudnorm=I=-12:TP=-1.0:LRA=7" -ar 4410
 
 Taps are debounced: every tap resets a timer and only a tap that follows `tapDebounceSeconds` of quiet is acted on. A flurry of taps starts the bus once and cannot dismiss it. Taps while the speaker is getting ready count too, and a song can't be tapped away until it has played `songGraceSeconds`. Only one finger is tracked: if a second finger or a palm lands while one is down, that touch does nothing (it still resets the debounce timer). Ending the nap needs a still, one-finger hold of `grownUpHoldSeconds`; shorter holds are ordinary taps.
 
+**Tap log:** every touch is written to `logs/taps-YYYY-MM-DD.csv` next to the app (`~/PiClock/logs` on the Pi; deploys leave it alone, and files older than 30 days are deleted). Each row has the time to the millisecond, the pointer id and type, where the finger lifted, how long it was held and how far it moved, the time since the previous tap, how far into the song it was, what was on screen (`clock`, `picker`, `starting`, `moving`, `song`, `nap`) and what the clock did with it (`opened picker`, `picked bus`, `ended song`, `ignored: debounce`, `ignored: song grace period`, `ignored: more than one finger`, …). A second finger landing gets its own `press` row, and song starts and ends and naps are logged too, so a burst of taps can be lined up with what was playing. To fetch the logs:
+
+```powershell
+scp mgibson@192.168.7.113:~/PiClock/logs/*.csv .
+```
+
 `animation` picks the scene for a song: `bus` (the default), `rainbow`, `spider`, `head` or `ball`. The picker shows one button per scene: the bus first (always, so it drives silently even without an MP3), then the others in the order songs.json first names them, up to five.
 
 Each button picks a random song for its scene (never the same one twice in a row) and the bus animation adapts to the trimmed length (`end`, or the file length, minus `start`), so the bus's exit drive lands when the music actually stops. To find a silent tail: `ffmpeg -i song.mp3 -af silencedetect=n=-40dB:d=0.5 -f null -`. Songs listed but missing on the Pi are skipped with a note on stderr (`journalctl -u piclock`). If the file is absent, every MP3 in `assets/` is a song with no offset. The fade is done by mpv's `afade` filter; note that it runs on the file's own clock, so the app starts the fade at the offset rather than at zero.
