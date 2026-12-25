@@ -154,6 +154,15 @@ public class ClockViewModel : ViewModelBase
         _shiftTimer.Interval = TimeSpan.FromMinutes(3 + _shiftRandom.NextDouble() * 2);
     }
 
+    /// <summary>Night dimming runs 11 PM – 5 AM, but on New Year's Eve it waits until 12:30 AM
+    /// so midnight can be seen.</summary>
+    public static bool IsNightAt(DateTime now)
+    {
+        bool newYearsEve = now is { Month: 12, Day: 31, Hour: >= 23 }
+                        || now is { Month: 1, Day: 1, Hour: 0, Minute: < 30 };
+        return !newYearsEve && (now.Hour >= 23 || now.Hour < 5);
+    }
+
     private void UpdateTime()
     {
         var now = DateTime.Now;
@@ -200,8 +209,8 @@ public class ClockViewModel : ViewModelBase
         // December begins or ends: the calendar decides again
         SetChristmas(now.Month == 12, _isDecember == (now.Month == 12) && _christmasFlipped);
 
-        // Dim display 11 PM – 5 AM
-        IsNight = now.Hour >= 23 || now.Hour < 5;
+        // Dim display 11 PM – 5 AM (later on New Year's Eve)
+        IsNight = IsNightAt(now);
         DisplayOpacity = IsNight ? 0.3 : 1.0;
     }
 }
