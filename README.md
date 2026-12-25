@@ -8,6 +8,8 @@ Three display modes (the default is the calendar):
 - **Digital** — seven-segment time digits with sixteen-segment day-of-week and seven-segment date
 - **Calendar** — month grid with today highlighted, analog clock alongside
 
+**In December** a Christmas face takes over: the time and date in the middle of a blue sky, snowmen and penguins on either side, a snow bed and flurries (a dark evening sky during the night dimming). It goes back to the usual face on January 1.
+
 **Toddler mode:** tapping the screen brings up five big round buttons (three over two) that bounce in and animate: a bus with turning wheels, a rippling rainbow, a spider bobbing on its thread, a kid touching head, shoulders, knees and toes, and a bouncing beach ball. Tapping one plays that song with its own full-screen scene through a Bluetooth speaker (an Echo Studio). The bus drives in with *Wheels on the Bus* (or a random pick from a library) and parks. Then it acts out each verse as it is sung: the wheels spin, the people bounce, the driver waves everyone back ("Move on back!") as the door opens, the baby cries ("Wah!"), the mommy shushes it to sleep ("Shh!") and the horn beeps. On "all through the town" it drives off. The verse times come from notes taken while listening, in a table at the top of `WheelsOnTheBus.cs`. Tap again to end a song early (once it has played 15 seconds). Taps beside the buttons are ignored, and the picker closes by itself after 15 seconds. Swipe gestures (cycle modes, dismiss the bus) exist in the code but are commented out so small hands can't get lost.
 
 **Spotify songs with their own scenes:** the rainbow, spider, kid and ball buttons play songs from Spotify. For Ms. Rachel's *I Love a Rainbow*, a rainbow paints itself in band by band on the same sunny backdrop as the bus, ripples and shimmers with smiling clouds on its feet, then wipes away as the song ends. It follows the song: each colour's band pops wide and glows as its name is sung (the name pops up at the top), hearts pop up through each "I love a rainbow" with the whole arc swelling on the last word, a ripple runs through it on the "oh"s, and in the middle grey clouds roll in, it rains, the colours flash and the sun swells back out. The times come from notes taken while listening, in a table at the top of `ILoveARainbow.cs`. For *Itsy Bitsy Spider*, a friendly spider climbs the water spout of a little house. Down comes the rain (grey sky, raindrops, water gushing from the spout) and washes it out onto the grass, the sun comes out smiling and dries it off, and it climbs up again. Each moment happens as it is sung, from verse times noted while listening (a table at the top of `ItsyBitsySpider.cs`), and the spider does a little jig at the top in the music between verses. For Super Simple Songs' *Head Shoulders Knees & Toes (Learn It)*, a cartoon kid waves hello, then touches each body part as it is sung (squatting down for knees and toes, sparkles where the hands land) with the word at the top: one at a time while they're taught, then through the song itself, throwing their arms up at the end. The touch times come from notes taken while listening, in a table at the top of `HeadShouldersKneesToes.cs`. For Ms. Rachel's *Up and Down*, a beach ball does what the song says, on its beat: it floats up into the sky ("Up!") and drops back down with a squash and a couple of smaller bounces ("Down!"), rolls side to side, turns round (squeezing to a sliver side-on), squats flat for "down low" and hops. It bounces through the long up-and-down ending and away off the edge as the music stops. Each move starts at a time noted while listening, in a cue table at the top of `UpAndDown.cs`. The Hue lights dance through each scene's own colours instead of yellow. Spotify plays through [Spotify Soloist](https://developer.spotify.com/documentation/soloist), Spotify's own Connect player for Linux, on the Pi.
@@ -37,7 +39,8 @@ dotnet run
 | `Escape` | Exit |
 | Click/tap / `B` / `Up` | Show the song picker; while a song plays, end it |
 | `1` - `5` | Play the bus / rainbow / spider / head-shoulders-knees-and-toes / ball straight away (scenes play silently without mpv or Soloist) |
-| One-finger hold (3 s) / `R` | End the nap early and clear the play count |
+| `X` | Preview the Christmas face, or leave it in December |
+| One-finger hold (3 s) / `R` | End the nap early and clear the play count; while the TV is on, the hold also opens the song picker |
 
 ## Deploy to Raspberry Pi 5
 
@@ -189,7 +192,7 @@ Before each play the app runs `bluetoothctl connect` so an idle-disconnected Ech
     // fadeIn/fadeOut = seconds of ramp at each end
     { "file": "wheels-on-the-bus.mp3", "start": 6.5, "fadeIn": 1.5, "end": 86, "fadeOut": 1 },
     { "file": "old-macdonald.mp3", "gain": -3 },  // gain = dB, optional
-    // Spotify songs: Share > Copy Song Link; see step 9.
+    // Spotify songs: Share > Copy Song Link; see step 10.
     { "spotify": "https://open.spotify.com/track/3bblDd2pNGaTSWGOT6lf3y", "animation": "rainbow" },
     { "spotify": "https://open.spotify.com/track/2t03vqSeWEX0HjtdozYSpr", "animation": "spider" },
     { "spotify": "https://open.spotify.com/track/26ttRJvXaeTK4qEnAMTuSC", "animation": "head" },
@@ -199,7 +202,9 @@ Before each play the app runs `bluetoothctl connect` so an idle-disconnected Ech
   "speaker": {
     "bluetooth": "B8:5F:98:E4:FD:B1",  // reconnected before each play; "" for a wired output
     "songStart": "",                     // optional URL POSTed before each song
-    "songEnd": ""                        // optional URL POSTed after it
+    "songEnd": "",                       // optional URL POSTed after it
+    "tvState": "",                       // optional URL saying whether the TV is on (see below)
+    "tvPollSeconds": 5
   },
   "limit": {
     "plays": 3,               // this many plays...
@@ -208,7 +213,7 @@ Before each play the app runs `bluetoothctl connect` so an idle-disconnected Ech
     "comeBackLater": "come-back-soon.mp3",
     "comeBackLaterGain": 0,   // dB adjustment for the clip
     "clipEverySeconds": 20,   // don't replay the clip faster than this
-    "tapDebounceSeconds": 2,  // a tap counts only after this many quiet seconds
+    "tapDebounceSeconds": 2,  // during a song or nap, a tap counts only after this many quiet seconds
     "songGraceSeconds": 15,   // a tap can't end a song until it has played this long
     "grownUpHoldSeconds": 3   // one still finger held this long ends the nap
   }
@@ -225,7 +230,11 @@ ffmpeg -y -i come-back-soon.orig.mp3 -af "loudnorm=I=-12:TP=-1.0:LRA=7" -ar 4410
 
 `speaker` says where the music goes. With `bluetooth` set, PiClock reconnects that speaker before each play if it has dropped. With a wired output (a USB sound card into an amplifier, say), leave it empty and make that output PipeWire's default. `songStart` and `songEnd` let something else get the amplifier ready: PiClock POSTs to `songStart` before a song and waits up to `waitSeconds` (6) for the reply. A JSON reply of `{ "play": false }` means "not now", and the scene plays without music (a Spotify song without `end` then runs `silentSceneSeconds`, 60). Any other reply, an error, or no reply in time plays the song as usual, so a broken hook never silences the clock. `songEnd` is POSTed when the song ends; the "come back soon" clip uses both too.
 
-Taps are debounced: every tap resets a timer and only a tap that follows `tapDebounceSeconds` of quiet is acted on. A flurry of taps starts the bus once and cannot dismiss it. Taps while the speaker is getting ready count too, and a song can't be tapped away until it has played `songGraceSeconds`. Only one finger is tracked: if a second finger or a palm lands while one is down, that touch does nothing (it still resets the debounce timer). Ending the nap needs a still, one-finger hold of `grownUpHoldSeconds`; shorter holds are ordinary taps.
+`tvState` is read every `tvPollSeconds` in the background. It expects PiRemote's `/api/state` reply, `{ "tv": { "power": "on" } }`. While the TV is on, taps on the clock (and during a nap) do nothing beyond their ripple, so the picker can't pop up over a show. A grown-up hold of `grownUpHoldSeconds` still opens the picker, and "play over the TV" (see Remote control) lets taps through; whether that song gets sound is PiRemote's call (`ClockAudio:PlayWhenTvOn`). A song already playing can be tapped away as usual. If the URL is empty, fails or doesn't answer, the TV counts as off, so a broken service never locks the clock. TV on and off changes go in the tap log.
+
+`tvIgnore` lists weekly windows when the TV is ignored and taps play as usual, e.g. `{ "day": "Thursday", "from": "08:00", "to": "17:00" }` (the Pi's local time; `day` may be the full name or its first three letters; `from` up to but not including `to`). Within about `tvPollSeconds` of a window opening the clock unlocks, and the tap log's `tv-off` row says `tvIgnore window`. Sound during a window still needs PiRemote to lend the soundbar with the TV on (`ClockAudio:PlayWhenTvOn`).
+
+Every finger gets a coloured ripple the moment it lands, whether or not the touch does anything, and a tap that picks or ends a song gets a bigger one. On the plain clock the first tap opens the song picker at once: the screen dims in a circle spreading from the finger, then the buttons bounce in (taps on the picker count only once they have). The tapped button swells and stays on screen while the soundbar gets ready, until the scene has slid in under it, so the clock doesn't flash up in between. During a song or the nap, taps are debounced: every tap resets a timer and only a tap that follows `tapDebounceSeconds` of quiet is acted on, so a flurry of taps cannot dismiss the song. Taps while the speaker is getting ready count too, and a song can't be tapped away until it has played `songGraceSeconds`. Only one finger is tracked: if a second finger or a palm lands while one is down, that touch does nothing (it still resets the debounce timer). Ending the nap needs a still, one-finger hold of `grownUpHoldSeconds`; shorter holds are ordinary taps.
 
 **Tap log:** every touch is written to `logs/taps-YYYY-MM-DD.csv` next to the app (`~/PiClock/logs` on the Pi; deploys leave it alone, and files older than 30 days are deleted). Each row has the time to the millisecond, the pointer id and type, where the finger lifted, how long it was held and how far it moved, the time since the previous tap, how far into the song it was, what was on screen (`clock`, `picker`, `starting`, `moving`, `song`, `nap`) and what the clock did with it (`opened picker`, `picked bus`, `ended song`, `ignored: debounce`, `ignored: song grace period`, `ignored: more than one finger`, …). A second finger landing gets its own `press` row, and song starts and ends and naps are logged too, so a burst of taps can be lined up with what was playing. To fetch the logs:
 
@@ -267,9 +276,34 @@ It lists the bridge's rooms and zones and writes `~/PiClock/assets/hue.json`. Th
 }
 ```
 
-White-only bulbs just change brightness. Any changes made to the lights while a song plays are overwritten when the bus leaves. Errors (bridge unreachable, room not found) go to `journalctl -u piclock`; the clock carries on without the lights.
+In the rainbow scene the room follows the song instead: all the lights turn each colour together as it is sung (`HueCues` in `ILoveARainbow.cs`) and dance through the rainbow in between. White-only bulbs just change brightness. Any changes made to the lights while a song plays are overwritten when the bus leaves. Errors (bridge unreachable, room not found) go to `journalctl -u piclock`; the clock carries on without the lights.
 
-#### 9. Spotify songs (optional)
+#### 9. Christmas tree (optional)
+
+A tree run by ESPHome (two-colour strings on an H-bridge: multicolour one way, white the other) can play along through Home Assistant. Every scene has its own cues, made from the same time table as its drawing (`TreeCues` in each scene's file):
+
+- **Bus:** goes round from colour to white with the wheels, up and down with the people, cries with the babies, hushes for the mommies and beeps with the horn.
+- **Rainbow:** swells with each colour and on "I love a rainbow", turns white on the "oh"s, dims for the clouds, shimmers faintly for the rain and fills back up with the sun.
+- **Spider:** brightens as the spider climbs, shimmers white for the rain and fills with colour for the sun.
+- **Head, Shoulders:** a swell for every touch, multicolour and white in turn.
+- **Up and Down:** as bright as the ball is high, leaning between colour and white side to side.
+
+The tree's ESPHome config needs two API actions, `song_cue` (`white`, `peak`, `rest`, `rise_ms`, `fall_ms`, `twinkle`, `hold_s`, all `int`) and `song_end`. The tree shows the cues on top of its normal look and fades back by itself when the song ends or the cues stop. A tree that is off stays off.
+
+In Home Assistant, make a long-lived access token (your profile > Security), then create `~/PiClock/assets/tree.json` on the Pi, `chmod 600` it and restart the service. It holds the token, so it is not in the repo and `deploy.ps1` never overwrites it. Without it nothing changes.
+
+```jsonc
+{
+  "homeAssistant": "http://192.168.7.60:8123",   // your Home Assistant address
+  "token": "…",
+  "device": "xmas_tree",       // the ESPHome name, with _ for -
+  "leadMs": 100                // send cues this early; raise it if the tree lags the song
+}
+```
+
+Errors (Home Assistant unreachable, bad token) go to `journalctl -u piclock`.
+
+#### 10. Spotify songs (optional)
 
 Spotify songs are played by **Spotify Soloist**, Spotify's headless Connect player. It streams into PipeWire like mpv does, so the music reaches the Echo over the same Bluetooth link, and PiClock drives it over Soloist's local WebSocket API (play this track, start here, pause). PiClock holds no Spotify secrets. Needs Spotify Premium.
 
@@ -326,7 +360,25 @@ Notes:
 - A play starts from the song's beginning and then jumps to `start`, so a fraction of a second of the intro can be heard.
 - Spotify playing on the Echo *itself* (through Alexa) still takes the Echo off Bluetooth; Soloist avoids that by playing through the Pi.
 
-#### 10. Publish and copy (manual alternative to deploy.ps1)
+#### 11. Remote control (optional)
+
+With `"remote": { "listen": "http://127.0.0.1:8091/" }` in `assets/songs.json`, another service on the Pi can play songs without a tap. There is no login, so leave it on `127.0.0.1`; `""` turns it off.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/state` | What's on screen, the scenes, whether the TV is on, time left in the nap |
+| POST | `/play?scene=bus` | Play that scene's song. Add `&overrideTv=true` to play while the TV is on, `&overrideNap=true` to end a nap first |
+| POST | `/tv-override?on=true` | "Play over the TV": taps and songs work while the TV is on, until `on=false`, the TV turns off or the clock restarts |
+| POST | `/stop` | End the song |
+| POST | `/end-nap` | End the nap and clear the play count |
+
+A request the clock turns down answers 409 with `{ "ok": false, "reason": "tv" | "nap" | "busy" | "scene" | "idle", "error": "…" }`. Remote plays count towards the nap like taps do.
+
+```bash
+curl -X POST 'http://127.0.0.1:8091/play?scene=bus'
+```
+
+#### 12. Publish and copy (manual alternative to deploy.ps1)
 
 
 ```bash
@@ -348,6 +400,7 @@ PiClock/
 │   ├── SevenSegmentDigit.cs     # Seven-segment digit renderer (0-9)
 │   ├── SixteenSegmentChar.cs    # Sixteen-segment character renderer (A-Z, 0-9)
 │   ├── ColonDisplay.cs          # Blinking colon between HH and MM
+│   ├── ChristmasFace.cs         # December clock face: snowmen, penguins, flurries
 │   ├── RunningMouse.cs          # Animated mouse with personality
 │   ├── SongScene.cs             # Base for song scenes: play/stop, song length, shared sky/sun/clouds/grass
 │   ├── WheelsOnTheBus.cs        # Bus scene, timing derived from the song length
@@ -363,7 +416,10 @@ PiClock/
 │   └── PlayLimiter.cs           # "3 plays in 5 minutes → 10 minute nap" rule
 ├── Lights/
 │   ├── HueLights.cs             # Hue CLIP v2: room goes bus-yellow, then restored
-│   └── HuePairing.cs            # `PiClock --hue-pair <ip> "Room"` → assets/hue.json
+│   ├── HuePairing.cs            # `PiClock --hue-pair <ip> "Room"` → assets/hue.json
+│   └── TreeLights.cs            # Christmas tree: a scene's cues, through Home Assistant
+├── Remote/
+│   └── RemoteServer.cs          # Local HTTP API: play, stop, end the nap
 ├── ViewModels/
 │   ├── ViewModelBase.cs         # INotifyPropertyChanged base
 │   └── ClockViewModel.cs        # Clock logic, mode toggle, 500ms timer
@@ -380,6 +436,7 @@ PiClock/
 On the Pi only (not in the repo):
 ~/PiClock/assets/*.mp3
 ~/PiClock/assets/hue.json        (optional, written by --hue-pair)
+~/PiClock/assets/tree.json       (optional, Home Assistant token for the Christmas tree)
 ~/soloist/soloist                (optional, Spotify Soloist arm64 build)
 ~/.config/soloist/env            (Soloist API key, mode 600)
 ~/.config/systemd/user/soloist.service

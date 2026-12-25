@@ -20,7 +20,7 @@ namespace PiClock.Controls;
 public class SevenSegmentDigit : Control
 {
     // Which segments light up for each digit [a, b, c, d, e, f, g]
-    private static readonly bool[][] SegmentMap =
+    internal static readonly bool[][] SegmentMap =
     [
         [true,  true,  true,  true,  true,  true,  false], // 0
         [false, true,  true,  false, false, false, false], // 1
@@ -37,7 +37,7 @@ public class SevenSegmentDigit : Control
     // Hexagonal segment polygons in a 100 × 180 reference coordinate space.
     // Each segment is a six-point hexagon with tapered ends for that authentic LED look.
     // Gap between segments: 0.5 units (very tight for a solid, clean look at large sizes).
-    private static readonly Point[][] SegmentPolygons =
+    internal static readonly Point[][] SegmentPolygons =
     [
         // a – top horizontal
         [new(16.5, 8), new(24.5, 0), new(75.5, 0), new(83.5, 8), new(75.5, 16), new(24.5, 16)],

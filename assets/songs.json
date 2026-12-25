@@ -39,7 +39,22 @@
   "speaker": {
     "bluetooth": "",
     "songStart": "http://127.0.0.1:8080/api/clock/song-start",
-    "songEnd": "http://127.0.0.1:8080/api/clock/song-end"
+    "songEnd": "http://127.0.0.1:8080/api/clock/song-end",
+    // Checked every few seconds: while the TV is on, taps leave the clock alone. A grown-up
+    // hold (grownUpHoldSeconds) still opens the picker. "" = never blocked.
+    "tvState": "http://127.0.0.1:8080/api/state",
+    "tvPollSeconds": 5,
+    // Weekly windows when the TV is ignored and taps play as usual (Pi's local time,
+    // "from" up to but not including "to").
+    "tvIgnore": [
+      { "day": "Thursday", "from": "08:00", "to": "17:00" }
+    ]
+  },
+
+  // Lets a service on this machine play and stop songs (see "Remote control" in the README).
+  // There is no login, so keep it on 127.0.0.1. "" = off.
+  "remote": {
+    "listen": "http://127.0.0.1:8091/"
   },
 
   // Three plays that all start within 5 minutes => the bus naps for 90 seconds.
@@ -53,7 +68,8 @@
     "comeBackLaterGain": 1,
     "clipEverySeconds": 20,
 
-    // A tap only counts after this many quiet seconds since the previous tap
+    // During a song or the nap, a tap only counts after this many quiet seconds since the
+    // previous tap (on the plain clock the first tap always opens the picker)
     "tapDebounceSeconds": 2,
     // A tap can't end a song until it has played this long
     "songGraceSeconds": 15,

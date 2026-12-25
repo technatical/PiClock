@@ -38,14 +38,34 @@ public class SongPicker : Control
     /// <summary>Seconds a button takes to bounce in, and the gap before the next one starts.</summary>
     private const double PopSeconds = 0.45, StaggerSeconds = 0.12;
 
+    /// <summary>Seconds the dimming circle takes to spread from the finger over the whole
+    /// screen; the buttons start bouncing in once it has.</summary>
+    private const double RevealSeconds = 0.3;
+
+    private static readonly Color RevealEdge = Color.FromArgb(255, 120, 180, 255);
+
+    private Point? _origin;
+
+    /// <summary>The button that was tapped, held on screen while its song gets ready (the
+    /// soundbar can take a second or two), so the clock doesn't flash up in between.</summary>
+    private int _chosen = -1;
+    private double _chosenAt;
+    private const double ChooseSeconds = 0.25;
+
     public bool IsOpen { get; private set; }
+
+    /// <summary>A button has been tapped and its song is on the way.</summary>
+    public bool IsChosen => _chosen >= 0;
 
     /// <summary>Seconds since the picker opened.</summary>
     public double OpenSeconds => _clock.Elapsed.TotalSeconds;
 
+    /// <summary>Seconds the buttons have been coming in (negative while the screen dims).</summary>
+    private double ButtonSeconds => OpenSeconds - (_origin != null ? RevealSeconds : 0);
+
     /// <summary>All buttons have finished bouncing in, so a tap now is a choice rather than
     /// the tail end of the tap that opened the picker.</summary>
-    public bool IsReady => IsOpen && OpenSeconds > PopSeconds;
+    public bool IsReady => IsOpen && ButtonSeconds > PopSeconds;
 
     public SongPicker()
     {
@@ -54,18 +74,33 @@ public class SongPicker : Control
         _timer.Tick += (_, _) => InvalidateVisual();
     }
 
-    public void Open(IReadOnlyList<string> scenes)
+    /// <param name="origin">Where the opening tap landed (window coordinates): the screen
+    /// dims in a circle spreading from there. Null fades the dimming in all at once.</param>
+    public void Open(IReadOnlyList<string> scenes, Point? origin = null)
     {
         _scenes = scenes;
+        _origin = origin;
+        _chosen = -1;
         IsOpen = true;
         _clock.Restart();
         _timer.Start();
         InvalidateVisual();
     }
 
+    /// <summary>Marks <paramref name="scene"/>'s button as picked: it swells and keeps
+    /// bobbing while the others shrink away. The window closes the picker once the song starts.</summary>
+    public void Choose(string scene)
+    {
+        if (!IsOpen) return;
+        _chosen = _scenes.ToList().IndexOf(scene);
+        _chosenAt = OpenSeconds;
+        InvalidateVisual();
+    }
+
     public void Close()
     {
         IsOpen = false;
+        _chosen = -1;
         _timer.Stop();
         _clock.Stop();
         InvalidateVisual();
@@ -75,7 +110,7 @@ public class SongPicker : Control
     /// the picker fills the window), or null. Generous, so small fingers needn't be precise.</summary>
     public string? ButtonAt(Point p)
     {
-        if (!IsOpen) return null;
+        if (!IsOpen || IsChosen) return null;
         var (centers, r) = Layout();
         for (int i = 0; i < centers.Length; i++)
         {
@@ -111,14 +146,21 @@ public class SongPicker : Control
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
 
-        double t = OpenSeconds;
-        using (ctx.PushOpacity(Math.Clamp(t / 0.2, 0, 1)))
-            ctx.DrawRectangle(Backdrop, null, new Rect(0, 0, w, h));
+        DrawBackdrop(ctx, w, h);
+
+        double t = ButtonSeconds;
+        if (t <= 0) return;
 
         var (centers, r) = Layout();
         for (int i = 0; i < centers.Length; i++)
         {
             double pop = ElasticOut((t - i * StaggerSeconds) / PopSeconds);
+            if (_chosen >= 0)
+            {
+                // Picked: this one swells a little, the rest shrink away
+                double k = Math.Clamp((OpenSeconds - _chosenAt) / ChooseSeconds, 0, 1);
+                pop *= i == _chosen ? 1 + 0.15 * Math.Sin(k * Math.PI / 2) : 1 - k;
+            }
             if (pop <= 0.01) continue;
 
             // Gentle bob, each button a little out of step with the others
@@ -137,6 +179,38 @@ public class SongPicker : Control
             double ring = br * (0.075 + 0.015 * Math.Sin(t * 3 + i));
             ctx.DrawEllipse(null, new Pen(Brushes.White, ring), c, br - ring / 2, br - ring / 2);
         }
+    }
+
+    /// <summary>Dims the clock: a dark circle spreading from the tap with a glowing edge,
+    /// or (no tap point) a quick fade.</summary>
+    private void DrawBackdrop(DrawingContext ctx, double w, double h)
+    {
+        double t = OpenSeconds;
+        var full = new Rect(0, 0, w, h);
+
+        if (_origin is not { } o)
+        {
+            using (ctx.PushOpacity(Math.Clamp(t / 0.2, 0, 1)))
+                ctx.DrawRectangle(Backdrop, null, full);
+            return;
+        }
+
+        double p = Math.Clamp(t / RevealSeconds, 0, 1);
+        if (p >= 1)
+        {
+            ctx.DrawRectangle(Backdrop, null, full);
+            return;
+        }
+
+        // Far enough to cover the corner furthest from the finger
+        double reach = new[] { new Point(0, 0), new Point(w, 0), new Point(0, h), new Point(w, h) }
+            .Max(c => Math.Sqrt((c.X - o.X) * (c.X - o.X) + (c.Y - o.Y) * (c.Y - o.Y)));
+        double eased = 1 - Math.Pow(1 - p, 3);
+        double radius = Math.Max(1, reach * eased);
+
+        ctx.DrawEllipse(Backdrop, null, o, radius, radius);
+        double edge = Math.Min(w, h) * 0.02 * (1 - p);
+        ctx.DrawEllipse(null, new Pen(new SolidColorBrush(RevealEdge, 0.8 * (1 - p)), edge), o, radius, radius);
     }
 
     private static void DrawIcon(DrawingContext ctx, string scene, Point c, double r, double t)

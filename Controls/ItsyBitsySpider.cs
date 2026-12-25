@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Media;
+using PiClock.Lights;
 
 namespace PiClock.Controls;
 
@@ -67,6 +68,35 @@ public class ItsyBitsySpider : SongScene
         new( 84.3,  87.5,  89.6,  92.0,  94.0,  96.0,  98.2),
         new(109.1, 113.8, 115.8, 117.8, 120.0, 122.6, 125.4),
     ];
+
+    // ══════════════════════════════════════════════════════════════
+    //  The Christmas tree: brightens as the spider climbs, shimmers white for the rain with a
+    //  surge as it is washed out, fills with colour for the sun and twinkles through the jig.
+    // ══════════════════════════════════════════════════════════════
+
+    public override IReadOnlyList<TreeCue>? TreeCues { get; } = MakeTreeCues();
+
+    private static TreeCue[] MakeTreeCues()
+    {
+        // Drop low for a moment, then rise all the way up the spout
+        static TreeCue[] Climb(double from, double to) =>
+        [
+            new(from, White: 0, Peak: 35, Rest: 35, RiseMs: 500, FallMs: 0),
+            new(from + 0.6, White: 0, Peak: 100, Rest: 100, RiseMs: (int)((to - from - 0.7) * 1000), FallMs: 0),
+        ];
+
+        var tree = new List<TreeCue> { new(0, White: 0, Peak: 45, Rest: 45, RiseMs: 1500, FallMs: 0) };
+        foreach (var v in Verses)
+        {
+            tree.AddRange(Climb(v.Start, v.Down));
+            tree.Add(new(v.Down, White: 100, Peak: 50, Rest: 50, RiseMs: 700, FallMs: 0, Twinkle: 40));
+            tree.Add(new(v.Wash, White: 100, Peak: 90, Rest: 50, RiseMs: 250, FallMs: 1200, Twinkle: 30));
+            tree.Add(new(v.Sun, White: 0, Peak: 100, Rest: 85, RiseMs: 1300, FallMs: 1500, Twinkle: 10));
+            tree.AddRange(Climb(v.Again, v.Up));
+            tree.Add(new(v.Up, White: 0, Peak: 100, Rest: 70, RiseMs: 100, FallMs: 1500, Twinkle: 25));
+        }
+        return tree.ToArray();
+    }
 
     /// <summary>The phase at time t: which verse, seconds into the phase and how long it lasts.</summary>
     private static (Phase Phase, int Verse, double E, double D) Where(double t)

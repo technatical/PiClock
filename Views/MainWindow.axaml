@@ -13,8 +13,15 @@
     </Design.DataContext>
 
     <Panel ClipToBounds="True">
-    <Panel x:Name="ClockPanel" Opacity="{Binding DisplayOpacity}">
-    <Grid Margin="30,30">
+    <Panel x:Name="ClockPanel">
+    <!-- ❄ December: snowmen, penguins and flurries around a digital clock (dims itself at night) -->
+    <controls:ChristmasFace IsVisible="{Binding IsChristmas}"
+                            IsNight="{Binding IsNight}"
+                            IsPaused="{Binding IsAnimationPlaying}"
+                            ShiftX="{Binding ShiftX}"
+                            ShiftY="{Binding ShiftY}"/>
+
+    <Grid Margin="30,30" IsVisible="{Binding IsUsualFace}" Opacity="{Binding DisplayOpacity}">
         <Grid.RenderTransform>
             <TranslateTransform X="{Binding ShiftX}" Y="{Binding ShiftY}"/>
         </Grid.RenderTransform>
@@ -144,7 +151,7 @@
     </Grid>
 
     <!-- 🐭 Scurrying mouse overlay -->
-    <controls:RunningMouse IsHitTestVisible="False"/>
+    <controls:RunningMouse Opacity="{Binding DisplayOpacity}" IsHitTestVisible="False"/>
     </Panel>
 
     <!-- 🚌🌈🕷 Song scenes (pick one after a tap, tap again to dismiss). The window starts
@@ -164,6 +171,11 @@
     <controls:NapCountdown x:Name="NapOverlay"
                            Height="150"
                            VerticalAlignment="Bottom"
+                           IsHitTestVisible="False"/>
+
+    <!-- 👆 A colored ripple under every finger, the moment it lands (dimmer at night) -->
+    <controls:TouchRipples x:Name="Ripples"
+                           Opacity="{Binding DisplayOpacity}"
                            IsHitTestVisible="False"/>
     </Panel>
 </Window>

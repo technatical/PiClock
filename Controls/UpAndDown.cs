@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Media;
+using PiClock.Lights;
 
 namespace PiClock.Controls;
 
@@ -82,6 +83,58 @@ public class UpAndDown : SongScene
         new(76.7, Move.Turn),                    // turn around
         new(79.3 - 0.65, Move.Bounce, 1.3),      // up and down, bouncing, a bit quicker
     ];
+
+    // ══════════════════════════════════════════════════════════════
+    //  The Christmas tree: as bright as the ball is high. It leans between white and colour
+    //  side to side, glows white as the ball turns round, and swaps colour on every hop.
+    // ══════════════════════════════════════════════════════════════
+
+    public override IReadOnlyList<TreeCue>? TreeCues { get; } = MakeTreeCues();
+
+    private static TreeCue[] MakeTreeCues()
+    {
+        const int grass = 40, low = 28;
+        const double tail = 300;   // how long the last bouncing goes on; the song ends well before
+
+        var tree = new List<TreeCue>();
+        for (int i = 0; i < Cues.Length; i++)
+        {
+            var (at, move, a, b) = Cues[i];
+            double end = i + 1 < Cues.Length ? Cues[i + 1].At : tail, d = end - at;
+            switch (move)
+            {
+                case Move.Hello:
+                    tree.Add(new(at, White: 0, Peak: 55, Rest: grass, RiseMs: 1500, FallMs: 1500));
+                    break;
+                case Move.Up:
+                    int height = (int)(grass + (100 - grass) * b);
+                    tree.Add(new(at, White: 0, Peak: height, Rest: height, RiseMs: (int)(Math.Min(d * 0.85, 1.4) * 1000), FallMs: 0));
+                    break;
+                case Move.Down:
+                    tree.Add(new(at, White: 0, Peak: grass, Rest: grass, RiseMs: 500, FallMs: 0));
+                    break;
+                case Move.Low:
+                    tree.Add(new(at, White: 0, Peak: low, Rest: low, RiseMs: 300, FallMs: 0));
+                    break;
+                case Move.Sway:
+                    // The ball is furthest over a quarter and three quarters through each sway
+                    double sway = d / Math.Max(1, Math.Round(d / 3.6));
+                    tree.Add(new(at, White: 100, Peak: 75, Rest: 75, RiseMs: (int)(sway * 250), FallMs: 0));
+                    tree.AddRange(Every(sway / 2, at + sway / 4, end, (t, n) =>
+                        new(t, White: n % 2 == 0 ? 0 : 100, Peak: 75, Rest: 75, RiseMs: (int)(sway * 500), FallMs: 0)));
+                    break;
+                case Move.Turn:
+                    tree.Add(new(at, White: 100, Peak: 90, Rest: 60, RiseMs: 700, FallMs: 700, Twinkle: 20));
+                    break;
+                case Move.Bounce:
+                    // a = seconds per hop, the top halfway through
+                    tree.AddRange(Every(a, at, end, (t, n) =>
+                        new(t, White: n % 2 * 100, Peak: 100, Rest: grass, RiseMs: (int)(a * 480), FallMs: (int)(a * 480))));
+                    break;
+            }
+        }
+        return tree.ToArray();
+    }
 
     private const double Rebound = 0.5;          // each bounce reaches this fraction of the last one's speed
     private const double DropSeconds = 1.4;      // a drop from the top, bounces and all

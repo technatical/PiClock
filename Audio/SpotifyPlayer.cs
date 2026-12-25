@@ -31,6 +31,10 @@ public sealed class SpotifyPlayer : IDisposable
     private ClientWebSocket? _ws;
     private bool _playing;
 
+    /// <summary>Whether Soloist last said it is the active Spotify Connect device.</summary>
+    private volatile bool _isActive;
+    private volatile TaskCompletionSource? _activeWaiter;
+
     /// <summary>The song just asked for: its start is applied and its length reported once
     /// Soloist says that track is loaded.</summary>
     private sealed class Pending(string uri, double start, Action<double>? onLength)
@@ -49,6 +53,7 @@ public sealed class SpotifyPlayer : IDisposable
     public void Play(Song song, Action<double>? onLength = null) => Enqueue(async () =>
     {
         var ws = await ConnectAsync();
+        await EnsureActiveAsync(ws);
         _pending = new Pending($"spotify:track:{song.SpotifyTrack}", song.Start, song.End <= 0 ? onLength : null);
 
         if (_cfg.Volume > 0)
@@ -56,6 +61,33 @@ public sealed class SpotifyPlayer : IDisposable
         await SendAsync(ws, new JsonObject { ["command"] = "play", ["uri"] = _pending.Uri });
         _playing = true;
     });
+
+    /// <summary>
+    /// Makes Soloist (the Pi, wired to the soundbar) the active Spotify Connect device before a
+    /// song, so the music can't go to a phone or the Echo that the account last played on.
+    /// Waits up to 3 s for Soloist to confirm; if it doesn't, the song is still asked for.
+    /// </summary>
+    private async Task EnsureActiveAsync(ClientWebSocket ws)
+    {
+        // Always ask: another device may have taken over without us hearing about it.
+        // Only wait for the answer when Soloist last said it wasn't active.
+        bool wasActive = _isActive;
+        var confirmed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _activeWaiter = confirmed;
+        await SendAsync(ws, new JsonObject { ["command"] = "activate" });
+        if (wasActive) { _activeWaiter = null; return; }
+        var done = await Task.WhenAny(confirmed.Task, Task.Delay(TimeSpan.FromSeconds(3)));
+        _activeWaiter = null;
+        if (done != confirmed.Task)
+            Console.Error.WriteLine("Spotify: Soloist did not confirm it is the active device; playing anyway");
+    }
+
+    private void SetActive(bool? active)
+    {
+        if (active is not bool a) return;
+        _isActive = a;
+        if (a) _activeWaiter?.TrySetResult();
+    }
 
     /// <summary>Pauses if a song was started (the scene ended or was sent away).</summary>
     public void Stop() => Enqueue(async () =>
@@ -98,6 +130,7 @@ public sealed class SpotifyPlayer : IDisposable
     {
         if (_ws is { State: WebSocketState.Open } open) return open;
         _ws?.Dispose();
+        _isActive = false;   // unknown until the new connection's auth_state
 
         var ws = new ClientWebSocket();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -146,6 +179,9 @@ public sealed class SpotifyPlayer : IDisposable
 
     private async Task HandleEventAsync(ClientWebSocket ws, JsonObject? ev)
     {
+        // auth_state, device_changed and playback_state all carry is_active
+        SetActive(ev?["is_active"]?.GetValue<bool>());
+
         switch (ev?["type"]?.GetValue<string>())
         {
             case "auth_state" when ev["logged_in"]?.GetValue<bool>() == false:

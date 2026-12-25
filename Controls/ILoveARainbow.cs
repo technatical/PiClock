@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Media;
+using PiClock.Lights;
 
 namespace PiClock.Controls;
 
@@ -124,6 +125,86 @@ public class ILoveARainbow : SongScene
 
     public override IReadOnlyList<string>? LightColors { get; } =
         ["#FF3B30", "#FF9500", "#FFD60A", "#34C759", "#0A84FF", "#5856D6", "#AF52DE"];
+
+    // ══════════════════════════════════════════════════════════════
+    //  The Christmas tree, on the same cues: the multicolour lights swell with each colour
+    //  and through "I love a rainbow", the "oh"s turn white, the clouds dim it, the rain is
+    //  a faint white shimmer, "colour, colour" bursts through and the sun fills it up.
+    // ══════════════════════════════════════════════════════════════
+
+    public override IReadOnlyList<TreeCue>? TreeCues { get; } = MakeTreeCues();
+
+    private static TreeCue[] MakeTreeCues()
+    {
+        var tree = new List<TreeCue> { new(0, White: 0, Peak: 45, Rest: 45, RiseMs: 1500, FallMs: 0) };
+        for (int i = 0; i < Cues.Length; i++)
+        {
+            var (at, kind, band) = Cues[i];
+            switch (kind)
+            {
+                case Kind.Colour:
+                    tree.Add(new(at, White: 0, Peak: 100, Rest: 45, RiseMs: 150, FallMs: 900));
+                    break;
+                // The words come too fast for a pulse each: one swell that lands on "rainbow"
+                case Kind.Love when band == 0:
+                    int untilRainbow = (int)((Cues[i + 3].At - at) * 1000);
+                    tree.Add(new(at, White: 0, Peak: 75, Rest: 75, RiseMs: untilRainbow, FallMs: 0));
+                    break;
+                case Kind.Love when band == 3:
+                    tree.Add(new(at, White: 0, Peak: 100, Rest: 50, RiseMs: 150, FallMs: 1400));
+                    break;
+                case Kind.Oh:
+                    tree.Add(new(at, White: 100, Peak: 90, Rest: 60, RiseMs: 700, FallMs: 2500, Twinkle: 15));
+                    break;
+                case Kind.Clouds:
+                    tree.Add(new(at, White: 0, Peak: 40, Rest: 40, RiseMs: 1200, FallMs: 0));
+                    break;
+                case Kind.Rain:
+                    tree.Add(new(at, White: 100, Peak: 50, Rest: 50, RiseMs: 800, FallMs: 0, Twinkle: 40));
+                    break;
+                case Kind.Flash:
+                    tree.Add(new(at, White: 0, Peak: 100, Rest: 35, RiseMs: 120, FallMs: 900));
+                    break;
+                case Kind.Sun:
+                    tree.Add(new(at, White: 0, Peak: 100, Rest: 85, RiseMs: 1500, FallMs: 3000, Twinkle: 10));
+                    break;
+            }
+        }
+        return tree.ToArray();
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //  The Hue lights: the room turns each colour as it is sung, and every light takes a
+    //  different one for "I love a rainbow" and "colour, colour". Dim grey and blue for the
+    //  clouds and rain, gold for the sun.
+    // ══════════════════════════════════════════════════════════════
+
+    /// <summary>The bands' colours, stronger than on screen: the screen shades look pale
+    /// coming out of a bulb.</summary>
+    private static readonly string[] BulbColors =
+        ["#FF0000", "#FF6A00", "#FFD000", "#00FF20", "#0030FF", "#4B00FF", "#C000FF"];
+
+    public override IReadOnlyList<HueCue>? HueCues { get; } = MakeHueCues();
+
+    private static HueCue[] MakeHueCues()
+    {
+        var hue = new List<HueCue> { new(0, null) };
+        foreach (var (at, kind, band) in Cues)
+        {
+            HueCue? cue = kind switch
+            {
+                Kind.Colour              => new HueCue(at, BulbColors[band]),
+                Kind.Love when band == 0 => new HueCue(at, null),
+                Kind.Clouds              => new HueCue(at, "#9FB4D0", Brightness: 45, FadeMs: 1200),
+                Kind.Rain                => new HueCue(at, "#2F60FF", Brightness: 35, FadeMs: 800),
+                Kind.Flash               => new HueCue(at, null),
+                Kind.Sun                 => new HueCue(at, "#FFC020", FadeMs: 1200),
+                _ => null
+            };
+            if (cue is { } c) hue.Add(c);
+        }
+        return hue.ToArray();
+    }
 
     // ── Paint-in before the first colour is sung; wipe-away over the last ~5 s, but not
     //    before the last "oh" has had a moment (unless the song is shorter than the notes) ──

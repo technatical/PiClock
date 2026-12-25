@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using PiClock.Lights;
 
 namespace PiClock.Controls;
 
@@ -45,6 +46,39 @@ public class WheelsOnTheBus : SongScene
         65.3,   // the horn
         75.9,   // all through the town (x3): drive off
     ];
+
+    // ══════════════════════════════════════════════════════════════
+    //  The Christmas tree, verse by verse, at the same pace as the drawing: it goes round
+    //  from colour to white with the wheels, up and down with the people, glows on each
+    //  "move on back", cries with the babies, hushes for the mommies, beeps with the horn
+    //  and lights right up to drive off through the town.
+    // ══════════════════════════════════════════════════════════════
+
+    public override IReadOnlyList<TreeCue>? TreeCues { get; } = MakeTreeCues();
+
+    private static TreeCue[] MakeTreeCues()
+    {
+        static double At(Verse v) => Cues[(int)v] - SongStart;
+        static IEnumerable<TreeCue> During(Verse v, double seconds, Func<double, int, TreeCue> cue) =>
+            Every(seconds, At(v), At(v + 1), cue);
+
+        return
+        [
+            new(0, White: 0, Peak: 60, Rest: 60, RiseMs: 2000, FallMs: 0),
+            .. During(Verse.Wheels, 2, (t, n) =>
+                new(t, White: n % 2 == 0 ? 100 : 0, Peak: 80, Rest: 80, RiseMs: 1900, FallMs: 0)),
+            .. During(Verse.People, 1.05, (t, _) =>
+                new(t, White: 0, Peak: 100, Rest: 45, RiseMs: 450, FallMs: 500)),
+            .. During(Verse.Driver, 2.6, (t, _) =>
+                new(t, White: 50, Peak: 100, Rest: 55, RiseMs: 250, FallMs: 1500)),
+            .. During(Verse.Babies, 0.7, (t, _) =>
+                new(t, White: 0, Peak: 90, Rest: 50, RiseMs: 120, FallMs: 450)),
+            new(At(Verse.Mommies), White: 100, Peak: 40, Rest: 40, RiseMs: 1500, FallMs: 0, Twinkle: 15),
+            .. During(Verse.Horn, 0.8, (t, n) =>
+                new(t, White: n % 2 * 100, Peak: 100, Rest: 45, RiseMs: 100, FallMs: 450)),
+            new(At(Verse.Tag), White: 0, Peak: 100, Rest: 85, RiseMs: 600, FallMs: 3000, Twinkle: 15),
+        ];
+    }
 
     private double Seconds => Tick * TickMs / 1000.0;
 

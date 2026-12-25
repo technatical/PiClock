@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PiClock.Remote;
 
 namespace PiClock.Audio;
 
@@ -25,8 +26,9 @@ public sealed class LimitConfig
     public double ComeBackLaterGain { get; set; }
     /// <summary>Minimum seconds between plays of that clip, so tap-spamming doesn't stutter it.</summary>
     public double ClipEverySeconds { get; set; } = 20;
-    /// <summary>A tap only counts after this many quiet seconds since the previous tap,
-    /// so a flurry of taps starts the bus once instead of starting and dismissing it.</summary>
+    /// <summary>During a song or the nap, a tap only counts after this many quiet seconds
+    /// since the previous tap, so a flurry of taps can't dismiss the song. On the plain
+    /// clock the first tap always opens the picker.</summary>
     public double TapDebounceSeconds { get; set; } = 2;
     /// <summary>A tap can't end a song until it has played this many seconds.</summary>
     public double SongGraceSeconds { get; set; } = 15;
@@ -66,6 +68,7 @@ public sealed class SongLibrary
         public LimitConfig? Limit { get; set; }
         public SpotifySettings? Spotify { get; set; }
         public SpeakerSettings? Speaker { get; set; }
+        public RemoteSettings? Remote { get; set; }
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -83,6 +86,7 @@ public sealed class SongLibrary
     public LimitConfig Limit { get; } = new();
     public SpotifySettings Spotify { get; } = new();
     public SpeakerSettings Speaker { get; } = new();
+    public RemoteSettings Remote { get; } = new();
     public string? ComeBackLaterPath { get; }
     public int Count => _songs.Count;
     public int SpotifyCount => _songs.Count(x => x.SpotifyTrack != null);
@@ -109,6 +113,7 @@ public sealed class SongLibrary
         if (lib?.Limit != null) Limit = lib.Limit;
         if (lib?.Spotify != null) Spotify = lib.Spotify;
         if (lib?.Speaker != null) Speaker = lib.Speaker;
+        if (lib?.Remote != null) Remote = lib.Remote;
 
         if (!string.IsNullOrWhiteSpace(Limit.ComeBackLater))
         {

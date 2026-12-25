@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text;
@@ -33,6 +34,13 @@ public sealed class HueConfig
     public double DanceBrightnessMin { get; set; } = 45;
 }
 
+/// <summary>One moment of a song for the Hue lights: the whole room turns one colour together
+/// and stays there until the next cue.</summary>
+/// <param name="At">Seconds from the start of the song.</param>
+/// <param name="Color">#RRGGBB, or null to dance through the scene's colours again.</param>
+/// <param name="Brightness">% of the brightness in hue.json.</param>
+public readonly record struct HueCue(double At, string? Color, int Brightness = 100, int FadeMs = 200);
+
 /// <summary>
 /// Hue Bridge (Pro) integration over the local CLIP v2 API: when the bus arrives the lights
 /// in one room/zone turn bus-coloured and dance between shades of yellow, and when it leaves they go back to exactly how they were.
@@ -64,6 +72,12 @@ public sealed class HueLights : IDisposable
     /// <summary>The dance loop while the bus is on screen; cancelled before the restore.</summary>
     private CancellationTokenSource? _danceCts;
     private Task _dance = Task.CompletedTask;
+
+    /// <summary>The room's grouped_light, which changes every light in it with one command.</summary>
+    private string? _groupId;
+
+    /// <summary>Cues are sent this much early, to make up for the trip to the bulbs.</summary>
+    private const double CueLeadSeconds = 0.1;
     private readonly Random _rng = new();
 
     private HueLights(HueConfig cfg)
@@ -99,9 +113,13 @@ public sealed class HueLights : IDisposable
 
     /// <summary>The bus is arriving: remember the room's lights, then turn them bus-coloured.
     /// A scene may bring its own colours (#RRGGBB): the first is the arrival colour and all
-    /// of them are danced through, in place of "color" and "danceColors".</summary>
-    public void BusArrived(IReadOnlyList<string>? colors = null) =>
-        Enqueue(() => ArriveAsync(colors is { Count: > 0 } ? colors : null));
+    /// of them are danced through, in place of "color" and "danceColors". With cues, the
+    /// room follows those instead, timed from this call.</summary>
+    public void BusArrived(IReadOnlyList<string>? colors = null, IReadOnlyList<HueCue>? cues = null)
+    {
+        var clock = Stopwatch.StartNew();
+        Enqueue(() => ArriveAsync(colors is { Count: > 0 } ? colors : null, cues, clock));
+    }
 
     /// <summary>The bus is leaving: put the lights back the way they were.</summary>
     public void BusLeft() => Enqueue(RestoreAsync);
@@ -131,7 +149,7 @@ public sealed class HueLights : IDisposable
         }
     }
 
-    private async Task ArriveAsync(IReadOnlyList<string>? colors)
+    private async Task ArriveAsync(IReadOnlyList<string>? colors, IReadOnlyList<HueCue>? cues, Stopwatch clock)
     {
         var lights = await RoomLightsAsync();
         if (lights.Count == 0) return;
@@ -157,16 +175,61 @@ public sealed class HueLights : IDisposable
 
         var colorLights = lights.Where(l => l.State["color"] is not null).Select(l => l.Id).ToList();
         var palette = (colors ?? _cfg.DanceColors).Select(HexToXy).Distinct().ToList();
-        if (_cfg.DanceSeconds > 0 && palette.Count > 1 && colorLights.Count > 0 && _danceCts is null)
+        if (colorLights.Count == 0 || _danceCts is not null) return;
+
+        if (cues is { Count: > 0 } && _groupId is { } group)
         {
             _danceCts = new CancellationTokenSource();
-            _dance = DanceAsync(colorLights, palette, _danceCts.Token);
+            _dance = FollowAsync(cues, clock, group, colorLights, palette, _danceCts.Token);
         }
+        else if (_cfg.DanceSeconds > 0 && palette.Count > 1)
+        {
+            _danceCts = new CancellationTokenSource();
+            // Let the arrival fade finish first.
+            _dance = DanceAsync(colorLights, palette, Math.Max(0, _cfg.TransitionSeconds), _danceCts.Token);
+        }
+    }
+
+    /// <summary>Follows a song's cues: the whole room to one colour on each, and the dance
+    /// between a cue without a colour and the next one. Runs until the bus leaves.</summary>
+    private async Task FollowAsync(IReadOnlyList<HueCue> cues, Stopwatch clock, string group,
+                                   List<string> ids, List<(double X, double Y)> palette, CancellationToken ct)
+    {
+        try
+        {
+            for (int i = 0; i < cues.Count; i++)
+            {
+                TimeSpan Until(int k) => TimeSpan.FromSeconds(cues[k].At - CueLeadSeconds) - clock.Elapsed;
+
+                if (i + 1 < cues.Count && Until(i + 1) <= TimeSpan.Zero) continue;   // running late: skip to the latest
+                if (Until(i) is var wait && wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+
+                if (cues[i].Color is { } color)
+                {
+                    var (x, y) = HexToXy(color);
+                    await PutAsync("grouped_light", group, new JsonObject
+                    {
+                        ["dimming"] = new JsonObject { ["brightness"] = Math.Clamp(_cfg.Brightness * cues[i].Brightness / 100, 1, 100) },
+                        ["color"] = new JsonObject { ["xy"] = new JsonObject { ["x"] = x, ["y"] = y } },
+                        ["dynamics"] = new JsonObject { ["duration"] = cues[i].FadeMs }
+                    }, ct);
+                }
+                else if (palette.Count > 1)
+                {
+                    using var until = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    if (i + 1 < cues.Count)
+                        until.CancelAfter(Until(i + 1) is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero);
+                    await DanceAsync(ids, palette, 0, until.Token);
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Console.Error.WriteLine($"Hue cues: {ex.Message}"); }
     }
 
     /// <summary>Every step each colour bulb fades to a different shade and brightness than it
     /// had, so the room shimmers instead of flashing in unison. Runs until the bus leaves.</summary>
-    private async Task DanceAsync(List<string> ids, List<(double X, double Y)> palette, CancellationToken ct)
+    private async Task DanceAsync(List<string> ids, List<(double X, double Y)> palette, double delaySeconds, CancellationToken ct)
     {
         var step = TimeSpan.FromSeconds(Math.Max(1, _cfg.DanceSeconds));
         // Fade over most of the step so one shade flows into the next without a pause.
@@ -177,8 +240,7 @@ public sealed class HueLights : IDisposable
 
         try
         {
-            // Let the arrival fade finish first.
-            await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, _cfg.TransitionSeconds)), ct);
+            await Task.Delay(TimeSpan.FromSeconds(delaySeconds), ct);
             while (!ct.IsCancellationRequested)
             {
                 var started = DateTime.UtcNow;
@@ -263,6 +325,9 @@ public sealed class HueLights : IDisposable
             return [];
         }
 
+        _groupId = group["services"]?.AsArray()
+            .FirstOrDefault(x => x?["rtype"]?.GetValue<string>() == "grouped_light")?["rid"]?.GetValue<string>();
+
         // Rooms list devices as children, zones list lights directly.
         var ids = new HashSet<string>();
         foreach (var child in group["children"]?.AsArray() ?? [])
@@ -291,12 +356,15 @@ public sealed class HueLights : IDisposable
         return doc?["data"]?.AsArray().OfType<JsonObject>().ToList() ?? [];
     }
 
-    private async Task PutLightAsync(string id, JsonObject body, CancellationToken ct = default)
+    private Task PutLightAsync(string id, JsonObject body, CancellationToken ct = default) =>
+        PutAsync("light", id, body, ct);
+
+    private async Task PutAsync(string resource, string id, JsonObject body, CancellationToken ct = default)
     {
         using var content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
-        using var resp = await _http.PutAsync($"clip/v2/resource/light/{id}", content, ct);
+        using var resp = await _http.PutAsync($"clip/v2/resource/{resource}/{id}", content, ct);
         if (!resp.IsSuccessStatusCode)
-            Console.Error.WriteLine($"Hue: light {id}: {(int)resp.StatusCode} {await resp.Content.ReadAsStringAsync(ct)}");
+            Console.Error.WriteLine($"Hue: {resource} {id}: {(int)resp.StatusCode} {await resp.Content.ReadAsStringAsync(ct)}");
         await Task.Delay(CommandSpacingMs, ct);
     }
 

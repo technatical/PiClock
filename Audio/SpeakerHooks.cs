@@ -19,6 +19,52 @@ public sealed class SpeakerSettings
     public double WaitSeconds { get; set; } = 6;
     /// <summary>Scene length for a silent Spotify song whose length is unknown (no "end").</summary>
     public double SilentSceneSeconds { get; set; } = 60;
+    /// <summary>Optional URL read every <see cref="TvPollSeconds"/> to see whether the TV is on
+    /// (PiRemote's /api/state: { "tv": { "power": "on" } }). While it is, taps on the clock do
+    /// nothing; a grown-up hold still opens the picker. Empty: never blocked.</summary>
+    public string TvState { get; set; } = "";
+    public double TvPollSeconds { get; set; } = 5;
+    /// <summary>Weekly windows when the TV is ignored and taps play songs as usual, e.g.
+    /// { "day": "Thursday", "from": "08:00", "to": "17:00" }. Times are the Pi's local time.</summary>
+    public List<TvIgnoreWindow> TvIgnore { get; set; } = [];
+}
+
+/// <summary>One weekly window when the TV doesn't block the clock: <see cref="Day"/> from
+/// <see cref="From"/> up to (not including) <see cref="To"/>.</summary>
+public sealed class TvIgnoreWindow
+{
+    /// <summary>"Thursday", or its first three letters ("Thu").</summary>
+    public string Day { get; set; } = "";
+    /// <summary>24-hour "HH:mm".</summary>
+    public string From { get; set; } = "";
+    public string To { get; set; } = "";
+
+    public bool Contains(DateTime now) =>
+        TryParseDay(Day, out var day) && now.DayOfWeek == day
+        && TimeOnly.TryParse(From, out var from) && TimeOnly.TryParse(To, out var to)
+        && TimeOnly.FromDateTime(now) is var t && t >= from && t < to;
+
+    public bool IsValid => TryParseDay(Day, out _) && TimeOnly.TryParse(From, out var f)
+                           && TimeOnly.TryParse(To, out var t) && f < t;
+
+    public override string ToString() => $"{Day} {From}-{To}";
+
+    private static bool TryParseDay(string s, out DayOfWeek day)
+    {
+        s = s.Trim();
+        foreach (var d in Enum.GetValues<DayOfWeek>())
+        {
+            var name = d.ToString();
+            if (s.Equals(name, StringComparison.OrdinalIgnoreCase)
+                || (s.Length >= 3 && name.StartsWith(s, StringComparison.OrdinalIgnoreCase)))
+            {
+                day = d;
+                return true;
+            }
+        }
+        day = default;
+        return false;
+    }
 }
 
 /// <summary>
@@ -36,14 +82,17 @@ public sealed class SpeakerHooks : IDisposable
     public bool HasHooks => _cfg.SongStart.Length > 0;
 
     /// <summary>Asks whether music may play now. True when there is no hook, or the hook
-    /// fails or does not answer in time, so a broken hook never silences the clock.</summary>
-    public async Task<bool> SongStartAsync()
+    /// fails or does not answer in time, so a broken hook never silences the clock.
+    /// <paramref name="overrideTv"/> adds overrideTv=true: a grown-up said to play over the TV.</summary>
+    public async Task<bool> SongStartAsync(bool overrideTv = false)
     {
         if (!HasHooks) return true;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(_cfg.WaitSeconds));
-            using var resp = await _http.PostAsync(_cfg.SongStart, null, timeout.Token);
+            string url = _cfg.SongStart;
+            if (overrideTv) url += (url.Contains('?') ? "&" : "?") + "overrideTv=true";
+            using var resp = await _http.PostAsync(url, null, timeout.Token);
             string body = await resp.Content.ReadAsStringAsync(timeout.Token);
             if (!resp.IsSuccessStatusCode)
             {

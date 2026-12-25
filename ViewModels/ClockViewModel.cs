@@ -56,6 +56,24 @@ public class ClockViewModel : ViewModelBase
     public bool IsCalendarMode  => _displayMode == 2;
     public bool ShowAnalogClock => _displayMode != 1;
 
+    // ── Christmas face: replaces whichever mode is set, all December ──
+    private bool _isDecember;
+    private bool _christmasFlipped;   // the X key: preview it early, or leave it in December
+
+    public bool IsChristmas  => _isDecember != _christmasFlipped;
+    public bool IsUsualFace  => !IsChristmas;
+
+    public void ToggleChristmas() => SetChristmas(_isDecember, !_christmasFlipped);
+
+    private void SetChristmas(bool isDecember, bool flipped)
+    {
+        if (_isDecember == isDecember && _christmasFlipped == flipped) return;
+        _isDecember = isDecember;
+        _christmasFlipped = flipped;
+        OnPropertyChanged(nameof(IsChristmas));
+        OnPropertyChanged(nameof(IsUsualFace));
+    }
+
     // ── Analog clock properties ──
     public int  CurrentHour   { get => _currentHour;   set => SetProperty(ref _currentHour, value); }
     public int  CurrentMinute { get => _currentMinute;  set => SetProperty(ref _currentMinute, value); }
@@ -91,6 +109,9 @@ public class ClockViewModel : ViewModelBase
 
     // ── Night dimming (11 PM – 5 AM) ──
     public double DisplayOpacity { get => _displayOpacity; set => SetProperty(ref _displayOpacity, value); }
+
+    private bool _isNight;
+    public bool IsNight { get => _isNight; set => SetProperty(ref _isNight, value); }
 
     // ── Bus animation (swipe-up Easter egg) ──
     public bool IsAnimationPlaying { get => _isAnimationPlaying; set => SetProperty(ref _isAnimationPlaying, value); }
@@ -176,7 +197,11 @@ public class ClockViewModel : ViewModelBase
         CurrentMonthNum = now.Month;
         CurrentDayNum   = now.Day;
 
+        // December begins or ends: the calendar decides again
+        SetChristmas(now.Month == 12, _isDecember == (now.Month == 12) && _christmasFlipped);
+
         // Dim display 11 PM – 5 AM
-        DisplayOpacity = (now.Hour >= 23 || now.Hour < 5) ? 0.3 : 1.0;
+        IsNight = now.Hour >= 23 || now.Hour < 5;
+        DisplayOpacity = IsNight ? 0.3 : 1.0;
     }
 }

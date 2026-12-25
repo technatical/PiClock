@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Media;
+using PiClock.Lights;
 
 namespace PiClock.Controls;
 
@@ -45,6 +46,23 @@ public class HeadShouldersKneesToes : SongScene
 
         // Arms up for the end
         new(62.0, Pose.Yay),
+    ];
+
+    // ══════════════════════════════════════════════════════════════
+    //  The Christmas tree: every touch is a swell, multicolour and white in turn down the
+    //  body, both together with a twinkle for the wave and the big finish.
+    // ══════════════════════════════════════════════════════════════
+
+    public override IReadOnlyList<TreeCue>? TreeCues { get; } =
+    [
+        new(0, White: 50, Peak: 60, Rest: 60, RiseMs: 1500, FallMs: 0, Twinkle: 20),
+        .. Cues.Select(c => c.Pose switch
+        {
+            Pose.Wave => new TreeCue(c.At, White: 50, Peak: 80, Rest: 60, RiseMs: 500, FallMs: 1500, Twinkle: 20),
+            Pose.Yay  => new TreeCue(c.At, White: 50, Peak: 100, Rest: 90, RiseMs: 150, FallMs: 2000, Twinkle: 20),
+            _ => new TreeCue(c.At, White: c.Pose is Pose.Shoulders or Pose.Toes or Pose.Ears or Pose.Nose ? 100 : 0,
+                             Peak: 100, Rest: 50, RiseMs: 130, FallMs: 700)
+        })
     ];
 
     private static readonly Pose[] IconLoop = [Pose.Head, Pose.Shoulders, Pose.Knees, Pose.Toes];

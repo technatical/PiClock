@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using PiClock.Lights;
 
 namespace PiClock.Controls;
 
@@ -35,6 +36,23 @@ public abstract class SongScene : Control
     /// <summary>Colours the Hue lights dance through while this scene plays, as #RRGGBB.
     /// Null = the colours in hue.json.</summary>
     public virtual IReadOnlyList<string>? LightColors => null;
+
+    /// <summary>Moments when the whole Hue room turns one colour, in time order. Null = the
+    /// lights dance through <see cref="LightColors"/> all the way.</summary>
+    public virtual IReadOnlyList<HueCue>? HueCues => null;
+
+    /// <summary>What the Christmas tree does during this scene, in time order.
+    /// Null = the tree is left alone.</summary>
+    public virtual IReadOnlyList<TreeCue>? TreeCues => null;
+
+    /// <summary>The same tree cue every few seconds from one moment up to (not including)
+    /// another, e.g. for each hop or beep. <paramref name="cue"/> gets the time and the count.</summary>
+    protected static IEnumerable<TreeCue> Every(double seconds, double from, double to, Func<double, int, TreeCue> cue)
+    {
+        // Not right before the next thing happens: it would be cut off
+        for (int n = 0; from + n * seconds < to - 0.3; n++)
+            yield return cue(from + n * seconds, n);
+    }
 
     private readonly DispatcherTimer _timer;
     private readonly Stopwatch _clock = new();
