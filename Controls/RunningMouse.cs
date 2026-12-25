@@ -14,6 +14,12 @@ namespace PiClock.Controls;
 /// </summary>
 public class RunningMouse : Control
 {
+    public static readonly StyledProperty<bool> WearsScarfProperty =
+        AvaloniaProperty.Register<RunningMouse, bool>(nameof(WearsScarf));
+
+    /// <summary>A red scarf, to go with the Christmas face.</summary>
+    public bool WearsScarf { get => GetValue(WearsScarfProperty); set => SetValue(WearsScarfProperty, value); }
+
     // ── State machine ──
     private enum Phase { Idle, Running, Loitering, Hesitating, Returning }
 
@@ -36,6 +42,7 @@ public class RunningMouse : Control
     private static readonly SolidColorBrush EarPinkBrush = new(Color.FromRgb(255, 150, 165));
     private static readonly SolidColorBrush NoseBrush    = new(Color.FromRgb(255, 130, 145));
     private static readonly SolidColorBrush EyeBrush     = new(Colors.White);
+    private static readonly SolidColorBrush ScarfBrush   = new(Color.FromRgb(217, 48, 62));
     private static readonly SolidColorBrush WhiskerBrush = new(Color.FromRgb(200, 200, 200));
 
     private const double TickMs = 20;
@@ -237,6 +244,16 @@ public class RunningMouse : Control
 
         // ── Head ──
         context.DrawEllipse(BodyBrush, null, At(24, -8), S(11), S(9));
+
+        // ── Scarf: round the neck, its tail streaming behind while running ──
+        if (WearsScarf)
+        {
+            var scarfPen = new Pen(ScarfBrush, S(6.5), lineCap: PenLineCap.Round);
+            double flap = legsMoving ? Math.Sin(_frame * 0.4) * 3 : 0;
+            var tailEnd = legsMoving ? At(-7, -17 + flap) : At(9, 9);
+            context.DrawLine(scarfPen, At(12, -12), tailEnd);
+            context.DrawLine(scarfPen, At(13, -14), At(17, 2));
+        }
 
         // ── Ears ──
         context.DrawEllipse(BodyBrush, null, At(18, -20), S(5), S(6));

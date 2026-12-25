@@ -59,6 +59,7 @@ public class ChristmasFace : Control
     private static readonly IBrush SnowShade = Fill("#C9E0F0");
     private static readonly IBrush TreeGreen = Fill("#2F7D5B");
     private static readonly IBrush White     = Fill("#FFFFFF");
+    private static readonly IBrush Flake     = Fill("#A8E6F4FF");   // icier than the digits, so the time stands out
     private static readonly IBrush Coal      = Fill("#26303A");
     private static readonly IBrush Feathers  = Fill("#24364B");
     private static readonly IBrush Orange    = Fill("#FF9A2E");
@@ -97,7 +98,7 @@ public class ChristmasFace : Control
         {
             double near = rng.NextDouble();   // near flakes are bigger and fall faster
             return (rng.NextDouble() * W, rng.NextDouble() * (H + 40), 26 + near * 48,
-                    1.8 + near * 3.8, 8 + rng.NextDouble() * 20, rng.NextDouble() * Math.Tau);
+                    4 + near * 6.5, 8 + rng.NextDouble() * 20, rng.NextDouble() * Math.Tau);
         }).ToArray();
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FrameMs) };
@@ -150,17 +151,18 @@ public class ChristmasFace : Control
             DrawPine(ctx, 856, 612, 0.66);
             ctx.DrawGeometry(NearSnow, null, SnowBed);
 
+            // Behind the characters, so the flakes don't blot out their faces
+            foreach (var f in _flakes)
+            {
+                double y = (f.Y + t * f.Speed) % (H + 40) - 20;
+                double x = f.X + Math.Sin(t * 0.7 + f.Phase) * f.Sway;
+                ctx.DrawEllipse(Flake, null, new Point(x, y), f.R, f.R);
+            }
+
             DrawSnowman(ctx, 148, 720, 1.0, 1, t, Red, Green);
             DrawPenguin(ctx, 322, 738, 0.95, t, 0, Green);
             DrawPenguin(ctx, 958, 738, 0.95, t, 2.1, Red);
             DrawSnowman(ctx, 1132, 720, 1.0, -1, t + 4.5, Green, Red);
-        }
-
-        foreach (var f in _flakes)
-        {
-            double y = (f.Y + t * f.Speed) % (H + 40) - 20;
-            double x = f.X + Math.Sin(t * 0.7 + f.Phase) * f.Sway;
-            ctx.DrawEllipse(White, null, new Point(x, y), f.R, f.R);
         }
 
         if (IsNight) ctx.DrawRectangle(Veil, null, new Rect(0, 0, W, H));

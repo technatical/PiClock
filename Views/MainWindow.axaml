@@ -151,7 +151,7 @@
     </Grid>
 
     <!-- 🐭 Scurrying mouse overlay -->
-    <controls:RunningMouse Opacity="{Binding DisplayOpacity}" IsHitTestVisible="False"/>
+    <controls:RunningMouse WearsScarf="{Binding IsChristmas}" Opacity="{Binding DisplayOpacity}" IsHitTestVisible="False"/>
     </Panel>
 
     <!-- 🚌🌈🕷 Song scenes (pick one after a tap, tap again to dismiss). The window starts
